@@ -2,6 +2,28 @@ import nodemailer, { type Transporter } from 'nodemailer';
 import { query } from '../config/db';
 import { env } from '../config/env';
 
+export const WARMUP_TIERS = [
+  { stage: 1, limit: 10, minGapSec: 180, label: 'Initial Warm-up (Days 1-3 · 10/day)' },
+  { stage: 2, limit: 20, minGapSec: 150, label: 'Gradual Ramp (Days 4-7 · 20/day)' },
+  { stage: 3, limit: 35, minGapSec: 120, label: 'Steady Growth (Days 8-12 · 35/day)' },
+  { stage: 4, limit: 50, minGapSec: 90, label: 'Scaling Outbound (Days 13-18 · 50/day)' },
+  { stage: 5, limit: 80, minGapSec: 60, label: 'Mature Sender (Days 19+ · 80/day)' },
+] as const;
+
+export function getWarmupTier(stage?: number | null) {
+  const idx = Math.max(0, Math.min(WARMUP_TIERS.length - 1, (Number(stage) || 1) - 1));
+  return WARMUP_TIERS[idx];
+}
+
+export function getEffectiveDailyLimit(inbox: Pick<ConnectedInboxRecord, 'daily_limit' | 'warmup_enabled' | 'warmup_stage'>): number {
+  const base = Number(inbox.daily_limit) || 50;
+  if (inbox.warmup_enabled === false) {
+    return base;
+  }
+  const tier = getWarmupTier(inbox.warmup_stage);
+  return Math.min(base, tier.limit);
+}
+
 export interface ConnectedInboxRecord {
   id: string;
   name: string;
@@ -19,6 +41,11 @@ export interface ConnectedInboxRecord {
   health_score: number;
   status: 'active' | 'paused' | 'exhausted' | 'error';
   is_default: boolean;
+  warmup_enabled?: boolean;
+  warmup_stage?: number;
+  warmup_started_at?: string | null;
+  warmup_last_advanced_at?: string | null;
+  warmup_cooldown_until?: string | null;
   last_error?: string | null;
   last_sent_at?: string | null;
   created_at: string;
@@ -41,6 +68,7 @@ export class InboxRotationService {
 
   /**
    * Automatically resets daily counters if a new calendar day has started
+   * and advances warm-up stages every 2 healthy sending days.
    */
   async checkDailyReset(): Promise<void> {
     try {
@@ -49,6 +77,24 @@ export class InboxRotationService {
         SET sent_today = 0,
             last_reset_date = CURRENT_DATE,
             status = CASE WHEN status = 'exhausted' THEN 'active' ELSE status END,
+            warmup_stage = CASE
+              WHEN warmup_enabled = true
+                AND warmup_stage < 5
+                AND health_score >= 75
+                AND (warmup_cooldown_until IS NULL OR warmup_cooldown_until <= NOW())
+                AND COALESCE(warmup_last_advanced_at, warmup_started_at, created_at) <= NOW() - INTERVAL '2 days'
+              THEN warmup_stage + 1
+              ELSE warmup_stage
+            END,
+            warmup_last_advanced_at = CASE
+              WHEN warmup_enabled = true
+                AND warmup_stage < 5
+                AND health_score >= 75
+                AND (warmup_cooldown_until IS NULL OR warmup_cooldown_until <= NOW())
+                AND COALESCE(warmup_last_advanced_at, warmup_started_at, created_at) <= NOW() - INTERVAL '2 days'
+              THEN NOW()
+              ELSE warmup_last_advanced_at
+            END,
             updated_at = NOW()
         WHERE last_reset_date < CURRENT_DATE;
       `);
@@ -65,7 +111,9 @@ export class InboxRotationService {
     const res = await query<ConnectedInboxRecord>(`
       SELECT id, name, email, sender_name, provider, smtp_host, smtp_port, smtp_secure,
              smtp_user, smtp_pass, daily_limit, sent_today, last_reset_date, health_score,
-             status, is_default, last_error, last_sent_at, created_at, updated_at
+             status, is_default, warmup_enabled, warmup_stage, warmup_started_at,
+             warmup_last_advanced_at, warmup_cooldown_until,
+             last_error, last_sent_at, created_at, updated_at
       FROM connected_inboxes
       WHERE email NOT ILIKE '%onlinedigitalsolution%' AND email NOT ILIKE '%growthflow%'
       ORDER BY is_default DESC, created_at ASC;
@@ -119,7 +167,11 @@ export class InboxRotationService {
         COUNT(*) FILTER (WHERE status = 'active')::text AS active_inboxes,
         COUNT(*) FILTER (WHERE status = 'exhausted')::text AS exhausted_inboxes,
         COUNT(*) FILTER (WHERE status = 'paused')::text AS paused_inboxes,
-        COALESCE(SUM(daily_limit), 0)::text AS total_daily_capacity,
+        COALESCE(SUM(
+          CASE WHEN COALESCE(warmup_enabled, true) THEN
+            LEAST(daily_limit, CASE COALESCE(warmup_stage, 1) WHEN 1 THEN 10 WHEN 2 THEN 20 WHEN 3 THEN 35 WHEN 4 THEN 50 ELSE 80 END)
+          ELSE daily_limit END
+        ), 0)::text AS total_daily_capacity,
         COALESCE(SUM(sent_today), 0)::text AS total_sent_today,
         COALESCE(AVG(health_score), 100)::text AS avg_health_score
       FROM connected_inboxes
@@ -154,9 +206,18 @@ export class InboxRotationService {
       WHERE status = 'active'
         AND email NOT ILIKE '%onlinedigitalsolution%'
         AND email NOT ILIKE '%growthflow%'
-        AND sent_today < daily_limit
+        AND (warmup_cooldown_until IS NULL OR warmup_cooldown_until <= NOW())
+        AND sent_today < (
+          CASE WHEN COALESCE(warmup_enabled, true) THEN
+            LEAST(daily_limit, CASE COALESCE(warmup_stage, 1) WHEN 1 THEN 10 WHEN 2 THEN 20 WHEN 3 THEN 35 WHEN 4 THEN 50 ELSE 80 END)
+          ELSE daily_limit END
+        )
       ORDER BY 
-        (sent_today::float / NULLIF(daily_limit, 0)) ASC,
+        (sent_today::float / NULLIF(
+          CASE WHEN COALESCE(warmup_enabled, true) THEN
+            LEAST(daily_limit, CASE COALESCE(warmup_stage, 1) WHEN 1 THEN 10 WHEN 2 THEN 20 WHEN 3 THEN 35 WHEN 4 THEN 50 ELSE 80 END)
+          ELSE daily_limit END, 0
+        )) ASC,
         last_sent_at ASC NULLS FIRST
       LIMIT 1;
     `);
@@ -243,7 +304,14 @@ export class InboxRotationService {
           UPDATE connected_inboxes
           SET sent_today = sent_today + 1,
               last_sent_at = NOW(),
-              status = CASE WHEN sent_today + 1 >= daily_limit THEN 'exhausted' ELSE status END,
+              status = CASE
+                WHEN sent_today + 1 >= (
+                  CASE WHEN COALESCE(warmup_enabled, true) THEN
+                    LEAST(daily_limit, CASE COALESCE(warmup_stage, 1) WHEN 1 THEN 10 WHEN 2 THEN 20 WHEN 3 THEN 35 WHEN 4 THEN 50 ELSE 80 END)
+                  ELSE daily_limit END
+                ) THEN 'exhausted'
+                ELSE status
+              END,
               last_error = NULL,
               health_score = LEAST(100, health_score + 1),
               updated_at = NOW()
@@ -435,6 +503,74 @@ export class InboxRotationService {
     this.transporterCache.delete(id);
     const res = await query(`DELETE FROM connected_inboxes WHERE id = $1 RETURNING id;`, [id]);
     return res.rows.length > 0;
+  }
+
+  /**
+   * Persists warmup stage (1-5) for all active inboxes or a specific inbox
+   */
+  async setWarmupStage(stage: number, inboxId?: string): Promise<void> {
+    const clamped = Math.max(1, Math.min(5, Math.round(stage)));
+    if (inboxId) {
+      await query(
+        `UPDATE connected_inboxes SET warmup_stage = $1, warmup_last_advanced_at = NOW(), updated_at = NOW() WHERE id = $2`,
+        [clamped, inboxId]
+      );
+    } else {
+      await query(
+        `UPDATE connected_inboxes SET warmup_stage = $1, warmup_last_advanced_at = NOW(), updated_at = NOW()`,
+        [clamped]
+      );
+    }
+  }
+
+  /**
+   * Enables or disables warmup cap enforcement
+   */
+  async setWarmupEnabled(enabled: boolean, inboxId?: string): Promise<void> {
+    if (inboxId) {
+      await query(`UPDATE connected_inboxes SET warmup_enabled = $1, updated_at = NOW() WHERE id = $2`, [enabled, inboxId]);
+    } else {
+      await query(`UPDATE connected_inboxes SET warmup_enabled = $1, updated_at = NOW()`, [enabled]);
+    }
+  }
+
+  /**
+   * Called when Gmail/SMTP returns a suspicious/spam block bounce ("appears suspicious", "Message blocked", 550 5.7.1).
+   * Steps down warmup stage by 1 and places a 4-hour cooldown on the inbox to protect sender reputation.
+   */
+  async recordSuspiciousBlockCooldown(inboxEmail: string, reason: string): Promise<void> {
+    try {
+      await query(
+        `UPDATE connected_inboxes
+         SET warmup_enabled = true,
+             warmup_stage = GREATEST(1, COALESCE(warmup_stage, 1) - 1),
+             warmup_cooldown_until = NOW() + INTERVAL '4 hours',
+             health_score = GREATEST(10, health_score - 15),
+             last_error = $2,
+             updated_at = NOW()
+         WHERE LOWER(email) = LOWER($1)`,
+        [inboxEmail, reason.slice(0, 500)]
+      );
+    } catch (err) {
+      console.error('[InboxRotationService] Failed to record suspicious block cooldown:', err);
+    }
+  }
+
+  /**
+   * Returns the recommended minimum gap (in seconds) based on the active inbox's warmup stage.
+   */
+  async getActiveWarmupMinGapSec(): Promise<number> {
+    try {
+      const res = await query<{ warmup_enabled: boolean; warmup_stage: number }>(
+        `SELECT warmup_enabled, warmup_stage FROM connected_inboxes WHERE status = 'active' ORDER BY is_default DESC, created_at ASC LIMIT 1`
+      );
+      if (res.rows.length === 0) return 180;
+      const row = res.rows[0];
+      if (row.warmup_enabled === false) return 60;
+      return getWarmupTier(row.warmup_stage).minGapSec;
+    } catch {
+      return 180;
+    }
   }
 }
 

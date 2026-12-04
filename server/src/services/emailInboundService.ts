@@ -375,7 +375,14 @@ export class EmailInboundService {
               const lowerBody = rawBody.toLowerCase();
 
               // Check for delivery failure / bounce notifications
+              const isSuspiciousBlock =
+                lowerBody.includes('appears suspicious') ||
+                lowerBody.includes('message blocked') ||
+                lowerBody.includes('550 5.7.1') ||
+                lowerBody.includes('unsolicited mail');
+
               const isBounce =
+                isSuspiciousBlock ||
                 senderAddress.includes('mailer-daemon') ||
                 senderAddress.includes('postmaster') ||
                 lowerSubject.includes('delivery status notification') ||
@@ -388,6 +395,17 @@ export class EmailInboundService {
                 lowerBody.includes('the email account that you tried to reach does not exist');
 
             if (isBounce) {
+              if (isSuspiciousBlock) {
+                const { inboxRotationService } = await import('./inboxRotationService');
+                await inboxRotationService.recordSuspiciousBlockCooldown(
+                  user,
+                  `Gmail blocked delivery as suspicious: ${(parsed.subject || '').slice(0, 140)}`
+                );
+                logPipelineError(
+                  'Warmup Shield',
+                  `Gmail blocked email from ${user} ("appears suspicious"). Warm-up stepped down & 4h cooldown activated.`
+                );
+              }
               // Track bounce in daily_send_metrics for email channel
               await query(
                 `INSERT INTO daily_send_metrics (metric_date, channel, bounced_count, updated_at)

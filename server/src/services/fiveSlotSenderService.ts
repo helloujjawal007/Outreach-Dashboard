@@ -155,6 +155,7 @@ export interface SlotHistoryResponse {
 export class FiveSlotSenderService {
   private timer: NodeJS.Timeout | null = null;
   private isTickRunning = false;
+  private pendingForceSend = false;
   // Leader election state via PostgreSQL advisory lock
   private leaderClient: any = null;
   public isLeader = false;
@@ -2133,6 +2134,9 @@ export class FiveSlotSenderService {
     circuitBreakerTripped?: boolean;
   }> {
     if (this.isTickRunning) {
+      if (testOptions?.forceSend) {
+        this.pendingForceSend = true;
+      }
       return { activeSlot: null, dispatched: false, reason: 'Tick already in progress (re-entrancy guard)' };
     }
 
@@ -2146,7 +2150,8 @@ export class FiveSlotSenderService {
       const isForced = testOptions?.forceSend === true;
       const bypassWindow = Boolean(isForced || testOptions?.bypassWindow);
       const bypassMinGap = Boolean(isForced || testOptions?.bypassMinGap);
-      const bypassDailyCap = Boolean(isForced || testOptions?.bypassDailyCap);
+      // Warmup / daily cap is never bypassed by user "Send Now" — only by explicit test flag
+      const bypassDailyCap = Boolean(testOptions?.bypassDailyCap);
       const bypassTurnGate = Boolean(isForced || testOptions?.bypassTurnGate);
 
       const now = overrideDate || new Date();
@@ -2329,10 +2334,13 @@ export class FiveSlotSenderService {
         }
       }
 
-      // Item 3: Global Minimum-Gap Guard across all slots:
-      // Guarantees slots never send simultaneously while absorbing real-world tick jitter.
-      const defaultGlobalGapSec = Math.max(5, Math.floor(settings.slot_offset_min * 60 * 0.75));
-      const globalMinGapSec = settings.global_min_gap_sec !== undefined ? settings.global_min_gap_sec : defaultGlobalGapSec;
+      // Item 3: Global Minimum-Gap Guard across all slots + Warmup spacing floor:
+      // Guarantees slots never send simultaneously while enforcing warmup-safe pacing.
+      const { inboxRotationService } = await import('./inboxRotationService');
+      const warmupMinGapSec = await inboxRotationService.getActiveWarmupMinGapSec().catch(() => 60);
+      const defaultGlobalGapSec = Math.max(60, Math.floor(settings.slot_offset_min * 60 * 0.75));
+      const configuredGapSec = settings.global_min_gap_sec !== undefined ? settings.global_min_gap_sec : defaultGlobalGapSec;
+      const globalMinGapSec = Math.max(warmupMinGapSec, configuredGapSec);
       const globalMinGapMs = globalMinGapSec * 1000;
 
       if (
@@ -2408,8 +2416,9 @@ export class FiveSlotSenderService {
         }
       }
 
-      // Check daily mailbox cap in configured send-window timezone (excluding mock sends)
+      // Check daily mailbox & warmup cap in configured send-window timezone (excluding mock sends)
       if (!bypassDailyCap) {
+        const poolSummary = await inboxRotationService.getPoolSummary().catch(() => null);
         const metricRes = await query<{ count: string }>(
           `SELECT COUNT(*) as count FROM messages 
            WHERE direction = 'outbound' 
@@ -2419,7 +2428,9 @@ export class FiveSlotSenderService {
           [marketTz]
         );
         const sentToday = parseInt(metricRes.rows[0]?.count || '0', 10);
-        const capLimit = settings.daily_send_limit ?? 150;
+        const settingsCap = settings.daily_send_limit ?? 150;
+        const warmupPoolCap = poolSummary && poolSummary.totalDailyCapacity > 0 ? poolSummary.totalDailyCapacity : settingsCap;
+        const capLimit = Math.min(settingsCap, warmupPoolCap);
         if (sentToday >= capLimit) {
           logPipelineThrottled(
             'tick-status',
@@ -2932,6 +2943,12 @@ export class FiveSlotSenderService {
       return { activeSlot: null, dispatched: false, reason: err?.message };
     } finally {
       this.isTickRunning = false;
+      if (this.pendingForceSend) {
+        this.pendingForceSend = false;
+        setTimeout(() => {
+          this.processGlobalTick(undefined, undefined, { forceSend: true }).catch(() => {});
+        }, 250);
+      }
     }
   }
 

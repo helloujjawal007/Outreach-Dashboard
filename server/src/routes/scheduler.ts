@@ -138,13 +138,10 @@ schedulerRouter.post('/schedule-list', async (req: Request, res: Response) => {
           : null;
 
       if (scheduledFor === 'now') {
-        const currentSettings = await fiveSlotSenderService.getSettings();
-        if (new Date(currentSettings.anchor_timestamp).getTime() > Date.now() || !currentSettings.is_active) {
-          await fiveSlotSenderService.updateSettings({
-            anchor_timestamp: new Date().toISOString(),
-            is_active: true,
-          });
-        }
+        await fiveSlotSenderService.updateSettings({
+          anchor_timestamp: new Date().toISOString(),
+          is_active: true,
+        });
       } else if (resolvedStart) {
         await fiveSlotSenderService.updateSettings({
           anchor_timestamp: resolvedStart.toISOString(),

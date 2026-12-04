@@ -4,7 +4,14 @@ import nodemailer from 'nodemailer';
 import { query } from '../config/db';
 import { env } from '../config/env';
 import { emailValidatorService } from '../services/emailValidatorService';
-import { inboxRotationService, type ConnectedInboxRecord, type InboxPoolSummary } from '../services/inboxRotationService';
+import {
+  inboxRotationService,
+  WARMUP_TIERS,
+  getWarmupTier,
+  getEffectiveDailyLimit,
+  type ConnectedInboxRecord,
+  type InboxPoolSummary,
+} from '../services/inboxRotationService';
 import { emailSentSyncService } from '../services/emailSentSyncService';
 import { workflowRoutingService } from '../services/workflowRoutingService';
 import { leadIsolationService } from '../services/leadIsolationService';
@@ -211,23 +218,26 @@ export class EmailAdapter {
     this.mockSentLog = [];
   }
   
-  // Warm-up ramp tiers: [stage, maxPerDay, label]
-  private readonly WARMUP_STAGES = [
-    { stage: 1, limit: 25, label: 'Initial Warm-up (Days 1-2)' },
-    { stage: 2, limit: 50, label: 'Gradual Ramp (Days 3-4)' },
-    { stage: 3, limit: 100, label: 'Steady Growth (Days 5-7)' },
-    { stage: 4, limit: 200, label: 'Scaling Outbound (Days 8-14)' },
-    { stage: 5, limit: 500, label: 'Mature Sender (Days 15+)' },
-  ];
+  // Warm-up ramp tiers synced with inboxRotationService (10 -> 20 -> 35 -> 50 -> 80/day)
+  private readonly WARMUP_STAGES = WARMUP_TIERS;
 
-  // Upgraded to Stage 4 (200/day) by default to safely maximize capacity within Google SMTP limits
-  private currentStageIndex = 3; 
+  // Safe default Stage 1 (10/day) until inbox builds reputation in PostgreSQL
+  private currentStageIndex = 0;
 
   /**
    * Returns current warm-up metrics, today's sent count, and DNS alignment status
    */
   async getWarmupStatus(): Promise<WarmupStatus> {
-    const poolSummary = await inboxRotationService.getPoolSummary().catch(() => null);
+    const [poolSummary, inboxes] = await Promise.all([
+      inboxRotationService.getPoolSummary().catch(() => null),
+      inboxRotationService.getAllInboxes().catch(() => []),
+    ]);
+
+    const primaryInbox = inboxes[0];
+    const effectiveStage = primaryInbox?.warmup_stage
+      ? Math.max(1, Math.min(5, primaryInbox.warmup_stage))
+      : this.currentStageIndex + 1;
+    this.currentStageIndex = effectiveStage - 1;
 
     const todayRes = await query<{ sent_count: number }>(
       `SELECT sent_count FROM daily_send_metrics WHERE metric_date = CURRENT_DATE AND channel = 'email'`
@@ -236,18 +246,23 @@ export class EmailAdapter {
     const fallbackSentToday = todayRes.rows.length > 0 ? Number(todayRes.rows[0].sent_count) : 0;
     const sentToday = poolSummary && poolSummary.totalInboxes > 0 ? poolSummary.totalSentToday : fallbackSentToday;
 
-    const currentTier = this.WARMUP_STAGES[this.currentStageIndex];
+    const currentTier = getWarmupTier(effectiveStage);
     const configuredLimit = process.env.DAILY_EMAIL_LIMIT ? parseInt(process.env.DAILY_EMAIL_LIMIT, 10) : currentTier.limit;
-    const baseDailyLimit = Number.isNaN(configuredLimit) ? 200 : configuredLimit;
+    const baseDailyLimit = Number.isNaN(configuredLimit) ? currentTier.limit : configuredLimit;
     const dailyLimit = poolSummary && poolSummary.totalDailyCapacity > 0 ? poolSummary.totalDailyCapacity : baseDailyLimit;
 
     const remainingToday = Math.max(0, dailyLimit - sentToday);
-    const isThrottled = sentToday >= dailyLimit;
+    const isCooldownActive = Boolean(
+      primaryInbox?.warmup_cooldown_until && new Date(primaryInbox.warmup_cooldown_until).getTime() > Date.now()
+    );
+    const isThrottled = sentToday >= dailyLimit || isCooldownActive;
 
     return {
       subdomain: this.subdomain,
       stage: currentTier.stage,
-      stageName: poolSummary && poolSummary.totalInboxes > 1 
+      stageName: isCooldownActive
+        ? `Warm-up Cooldown Active (resumes ${new Date(primaryInbox!.warmup_cooldown_until!).toLocaleTimeString()})`
+        : poolSummary && poolSummary.totalInboxes > 1
         ? `Multi-Inbox Pool (${poolSummary.activeInboxes} active / ${poolSummary.totalInboxes} total)`
         : currentTier.label,
       dailyLimit,
@@ -292,11 +307,14 @@ export class EmailAdapter {
   }
 
   /**
-   * Set current warm-up stage (1 through 5)
+   * Set current warm-up stage (1 through 5) and persist to PostgreSQL
    */
-  setWarmupStage(stage: number) {
+  async setWarmupStage(stage: number) {
     const idx = Math.max(0, Math.min(this.WARMUP_STAGES.length - 1, stage - 1));
     this.currentStageIndex = idx;
+    await inboxRotationService.setWarmupStage(idx + 1).catch((err) => {
+      console.warn('[EmailAdapter] Failed to persist warmup stage:', err?.message);
+    });
   }
 
   /**
@@ -380,13 +398,32 @@ export class EmailAdapter {
 
     const poolSummary = await inboxRotationService.getPoolSummary().catch(() => null);
 
-    // If inboxes exist in pool but all are exhausted for today
+    // If inboxes exist in pool but all are exhausted or in warmup cooldown for today
     if (!activeInbox && poolSummary && poolSummary.totalInboxes > 0 && poolSummary.activeInboxes > 0) {
       return {
         success: false,
         throttled: true,
-        reason: `All rotating inboxes have reached their daily limit (${poolSummary.totalSentToday}/${poolSummary.totalDailyCapacity} sent today). Sending auto-throttled to protect sender reputation.`,
+        reason: `All rotating inboxes have reached their warm-up daily limit or are in reputation cooldown (${poolSummary.totalSentToday}/${poolSummary.totalDailyCapacity} sent today). Sending auto-throttled to protect sender reputation.`,
       };
+    }
+
+    // Enforce effective warmup cap even when explicit inboxId is passed
+    if (activeInbox && !params.bypassGuards) {
+      if (activeInbox.warmup_cooldown_until && new Date(activeInbox.warmup_cooldown_until).getTime() > Date.now()) {
+        return {
+          success: false,
+          throttled: true,
+          reason: `Inbox ${activeInbox.email} is in warm-up reputation cooldown until ${new Date(activeInbox.warmup_cooldown_until).toISOString()}.`,
+        };
+      }
+      const effectiveCap = getEffectiveDailyLimit(activeInbox);
+      if (activeInbox.sent_today >= effectiveCap) {
+        return {
+          success: false,
+          throttled: true,
+          reason: `Inbox ${activeInbox.email} reached warm-up Stage ${activeInbox.warmup_stage || 1} daily limit (${activeInbox.sent_today}/${effectiveCap}).`,
+        };
+      }
     }
 
     let liveDelivery = 'simulated';

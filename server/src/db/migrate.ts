@@ -235,6 +235,13 @@ export async function runMigrations() {
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+      ALTER TABLE connected_inboxes
+        ADD COLUMN IF NOT EXISTS warmup_enabled BOOLEAN NOT NULL DEFAULT true,
+        ADD COLUMN IF NOT EXISTS warmup_stage INT NOT NULL DEFAULT 1,
+        ADD COLUMN IF NOT EXISTS warmup_started_at TIMESTAMPTZ DEFAULT NOW(),
+        ADD COLUMN IF NOT EXISTS warmup_last_advanced_at TIMESTAMPTZ DEFAULT NOW(),
+        ADD COLUMN IF NOT EXISTS warmup_cooldown_until TIMESTAMPTZ DEFAULT NULL;
+
       ALTER TABLE scheduled_dispatches
         ADD COLUMN IF NOT EXISTS locked_at TIMESTAMPTZ DEFAULT NULL,
         ADD COLUMN IF NOT EXISTS attempt_count INT NOT NULL DEFAULT 0,

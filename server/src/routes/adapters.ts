@@ -31,7 +31,7 @@ adaptersRouter.post('/email/stage', async (req: Request, res: Response) => {
   if (typeof stage !== 'number' || stage < 1 || stage > 5) {
     return res.status(400).json({ success: false, error: 'stage must be a number between 1 and 5' });
   }
-  emailAdapter.setWarmupStage(stage);
+  await emailAdapter.setWarmupStage(stage);
   const status = await emailAdapter.getWarmupStatus();
   res.json({ success: true, status });
 });

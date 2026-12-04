@@ -148,27 +148,77 @@ export async function usePostgresAuthState(): Promise<{
       keys: {
         get: async (type: keyof SignalDataTypeMap, ids: string[]) => {
           const data: { [key: string]: any } = {};
-          await Promise.all(
-            ids.map(async (id) => {
-              let value = await readData(`${type}-${id}.json`);
-              if (type === 'app-state-sync-key' && value) {
-                value = proto.Message.AppStateSyncKeyData.fromObject(value);
+          if (!ids || ids.length === 0) return data;
+
+          const keyToId = new Map<string, string>();
+          for (const id of ids) {
+            keyToId.set(fixKeyName(`${type}-${id}.json`), id);
+          }
+
+          try {
+            const fixedKeys = Array.from(keyToId.keys());
+            const res = await query<{ key_id: string; key_data: string }>(
+              `SELECT key_id, key_data FROM whatsapp_session_keys WHERE key_id = ANY($1::text[])`,
+              [fixedKeys]
+            );
+            for (const row of res.rows) {
+              const id = keyToId.get(row.key_id);
+              if (!id) continue;
+              try {
+                const decrypted = decryptSessionData(row.key_data);
+                let value = JSON.parse(decrypted, BufferJSON.reviver);
+                if (type === 'app-state-sync-key' && value) {
+                  value = proto.Message.AppStateSyncKeyData.fromObject(value);
+                }
+                data[id] = value;
+              } catch {
+                // Skip corrupt entry
               }
-              data[id] = value;
-            })
-          );
+            }
+          } catch (err) {
+            console.warn('[WhatsApp Postgres Auth] Batch key get error:', err);
+          }
+
           return data;
         },
         set: async (data: any) => {
-          const tasks: Promise<void>[] = [];
+          const upsertKeys: string[] = [];
+          const upsertValues: string[] = [];
+          const deleteKeys: string[] = [];
+
           for (const category in data) {
             for (const id in data[category]) {
               const value = data[category][id];
-              const fileKey = `${category}-${id}.json`;
-              tasks.push(value ? writeData(value, fileKey) : removeData(fileKey));
+              const fixedKey = fixKeyName(`${category}-${id}.json`);
+              if (value) {
+                const jsonStr = JSON.stringify(value, BufferJSON.replacer);
+                upsertKeys.push(fixedKey);
+                upsertValues.push(encryptSessionData(jsonStr));
+              } else {
+                deleteKeys.push(fixedKey);
+              }
             }
           }
-          await Promise.all(tasks);
+
+          // Batch upserts in chunks of 200 using UNNEST so we never exhaust the pg pool
+          const CHUNK_SIZE = 200;
+          for (let i = 0; i < upsertKeys.length; i += CHUNK_SIZE) {
+            const keysChunk = upsertKeys.slice(i, i + CHUNK_SIZE);
+            const valsChunk = upsertValues.slice(i, i + CHUNK_SIZE);
+            await query(
+              `INSERT INTO whatsapp_session_keys (key_id, key_data, updated_at)
+               SELECT k, v, NOW() FROM UNNEST($1::text[], $2::text[]) AS t(k, v)
+               ON CONFLICT (key_id) DO UPDATE SET key_data = EXCLUDED.key_data, updated_at = NOW()`,
+              [keysChunk, valsChunk]
+            );
+          }
+
+          if (deleteKeys.length > 0) {
+            await query(
+              `DELETE FROM whatsapp_session_keys WHERE key_id = ANY($1::text[])`,
+              [deleteKeys]
+            );
+          }
         },
       },
     },

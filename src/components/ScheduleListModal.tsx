@@ -286,8 +286,13 @@ export function ScheduleListModal({ open, onClose, store, defaultListId, onSched
       if (channel === 'email') {
         const cycleMin = Math.max(1, Number(slotCycleMinutes) || 10);
         const offsetMin = Number(Math.max(0.1, cycleMin / 5).toFixed(2));
-        const globalMinGapSec = Math.max(5, Math.floor(offsetMin * 60 * 0.75));
-        const firstSendAnchor = new Date(Date.now() + cycleMin * 60 * 1000).toISOString();
+        const globalMinGapSec = Math.max(60, Math.floor(offsetMin * 60 * 0.75));
+        const isImmediate = sendMode === 'now';
+        const firstSendAnchor = isImmediate
+          ? new Date().toISOString()
+          : (scheduledDateTime && !isNaN(new Date(scheduledDateTime).getTime())
+              ? new Date(scheduledDateTime).toISOString()
+              : new Date(Date.now() + cycleMin * 60 * 1000).toISOString());
         const isAllLeads = selectedListId === 'all';
 
         await api.updateSlotsSettings({
@@ -305,11 +310,18 @@ export function ScheduleListModal({ open, onClose, store, defaultListId, onSched
           replaceExisting: isAllLeads ? true : replaceOlderSlots,
         });
 
+        if (isImmediate) {
+          // Trigger immediate dispatch now instead of waiting for the next cycle
+          await api.triggerSlotTick().catch(() => {});
+        }
+
         window.dispatchEvent(new CustomEvent('od:slots-updated'));
 
         setSubmitFeedback({
           type: 'success',
-          message: `✓ Allocated ${distRes.assignedCount || eligibleLeadsCount} leads${isAllLeads ? '' : ' (exclusive list)'} to 5-Slot Sender Engine (${cycleMin}m cycle). First email sends in ${cycleMin} min${cycleMin === 1 ? '' : 's'}! Redirecting...`,
+          message: isImmediate
+            ? `✓ Allocated ${distRes.assignedCount || eligibleLeadsCount} leads${isAllLeads ? '' : ' (exclusive list)'} to 5-Slot Sender. Dispatching first email now! Redirecting...`
+            : `✓ Allocated ${distRes.assignedCount || eligibleLeadsCount} leads${isAllLeads ? '' : ' (exclusive list)'} to 5-Slot Sender Engine (${cycleMin}m cycle). Scheduled to start at ${new Date(firstSendAnchor).toLocaleTimeString()}! Redirecting...`,
         });
 
         await store.fetchLeads();

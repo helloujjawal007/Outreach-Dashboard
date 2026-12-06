@@ -285,6 +285,10 @@ auditCallbackRouter.post('/', async (req: Request, res: Response) => {
     let extractedFindings: string[] = [];
     if (Array.isArray(rawFindings)) {
       extractedFindings = rawFindings.map(normalizeAuditFinding).filter(Boolean);
+    } else if (Array.isArray(req.body?.criticalIssues)) {
+      extractedFindings = req.body.criticalIssues.map(normalizeAuditFinding).filter(Boolean);
+    } else if (Array.isArray(req.body?.issues)) {
+      extractedFindings = req.body.issues.map(normalizeAuditFinding).filter(Boolean);
     } else if (reportObj && Array.isArray(reportObj.criticalIssues)) {
       extractedFindings = reportObj.criticalIssues.map(normalizeAuditFinding).filter(Boolean);
     } else if (reportObj && Array.isArray(reportObj.findings)) {

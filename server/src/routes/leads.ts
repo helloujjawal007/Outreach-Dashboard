@@ -4,6 +4,7 @@ import path from 'path';
 import validator from 'validator';
 import { query } from '../config/db';
 import { softDeleteEntities } from '../services/softDeleteService';
+import { ensurePhoneWithCountryCode } from '../utils/phoneCountryCode';
 
 export function sanitizeCsvFormula(value: string): string {
   if (!value || typeof value !== 'string') return '';
@@ -908,6 +909,9 @@ leadsRouter.post('/sync-gmb', async (_req: Request, res: Response) => {
 leadsRouter.get('/:id', async (req: Request, res: Response) => {
   try {
     const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!UUID_REGEX.test(id)) {
+      return res.status(400).json({ success: false, error: 'Invalid lead ID format' });
+    }
     const result = await query(
       `SELECT l.*,
               COALESCE(
@@ -981,7 +985,12 @@ leadsRouter.post('/', async (req: Request, res: Response) => {
     if (trimmedEmail && !validator.isEmail(trimmedEmail)) {
       return res.status(400).json({ success: false, error: 'Invalid email address' });
     }
-    const trimmedPhone = typeof phone === 'string' ? phone.trim() : '';
+    const trimmedPhone = typeof phone === 'string' && phone.trim()
+      ? (ensurePhoneWithCountryCode(phone, {
+          country: req.body.country,
+          address: req.body.location || req.body.address,
+        }) || phone.trim())
+      : '';
     const leadStatus = status && ['active', 'inactive', 'paused'].includes(status) ? status : 'active';
 
     // Check for duplicates in active leads and active clients
@@ -1518,7 +1527,10 @@ leadsRouter.post('/import', async (req: Request, res: Response) => {
 
     for (const item of rawLeads) {
       const email = (item.email || '').trim().toLowerCase();
-      const phone = (item.phone || '').trim();
+      const rawPhoneStr = (item.phone || '').trim();
+      const phone = rawPhoneStr
+        ? (ensurePhoneWithCountryCode(rawPhoneStr, { country: item.country, address: item.location || item.address }) || rawPhoneStr)
+        : '';
       const phoneDigits = phone.replace(/\D/g, '');
       const phoneLast10 = phoneDigits.length >= 10 ? phoneDigits.slice(-10) : '';
 

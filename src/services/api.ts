@@ -1810,14 +1810,31 @@ export const api = {
     excludedDuplicatesCount?: number;
     leads: ScrapedLead[];
     query: any;
+    jobId?: string;
+    backgroundPending?: boolean;
+    totalTarget?: number;
   }> {
     // Lead scraping crawls Google Maps listings and multiple business websites.
-    // Allow up to 180 seconds so large batches or slower sites do not get aborted.
+    // Phase 1 returns the first 50 leads quickly while remaining leads continue in background.
     return request('/scraper/search', {
       method: 'POST',
       body: JSON.stringify(params),
       timeoutMs: 180000,
     });
+  },
+
+  async getScrapeJobStatus(jobId: string): Promise<{
+    success: boolean;
+    job: {
+      jobId: string;
+      status: 'running' | 'completed' | 'failed';
+      totalTarget: number;
+      leads: ScrapedLead[];
+      excludedDuplicatesCount: number;
+      error?: string;
+    };
+  }> {
+    return request(`/scraper/job/${encodeURIComponent(jobId)}`);
   },
 
   async importScrapedLeads(params: GmbImportParams): Promise<GmbImportResult> {

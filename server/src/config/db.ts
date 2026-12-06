@@ -6,7 +6,10 @@ import path from 'path';
 // Load .env from project root
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 
-const rawDbUrl = process.env.DATABASE_URL?.trim();
+const isTestOrQa = process.env.NODE_ENV === 'test' || process.env.QA_MODE === 'true';
+const rawDbUrl = (isTestOrQa && process.env.DATABASE_URL_TEST?.trim())
+  ? process.env.DATABASE_URL_TEST.trim()
+  : process.env.DATABASE_URL?.trim();
 const isProduction = process.env.NODE_ENV === 'production';
 
 if (!rawDbUrl && isProduction) {

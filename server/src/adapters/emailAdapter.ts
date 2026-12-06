@@ -342,6 +342,16 @@ export class EmailAdapter {
     errorClassification?: SmtpErrorType;
     inboxUsed?: { id: string; email: string; name: string };
   }> {
+    // Hard QA/Test Recipient Allowlist Guard (enforced in code)
+    if (process.env.NODE_ENV === 'test' || process.env.QA_MODE === 'true') {
+      const QA_EMAIL_ALLOWLIST = ['team.onlinedigitalsolution@gmail.com'];
+      const candidateTo = (params.to || '').trim().toLowerCase();
+      if (!QA_EMAIL_ALLOWLIST.includes(candidateTo)) {
+        throw new Error(
+          `[QA Recipient Guard] Blocked email dispatch to "${params.to}": in test/QA mode, recipients must be in [${QA_EMAIL_ALLOWLIST.join(', ')}].`
+        );
+      }
+    }
     // 0a. Check if lead is in 'Need to Check' (manual_review)
     // Requirement: "after that unless retrieved back no msg needs to sent to them."
     if (params.leadId) {

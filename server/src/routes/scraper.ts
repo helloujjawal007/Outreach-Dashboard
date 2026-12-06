@@ -30,7 +30,7 @@ scraperRouter.post('/search', async (req: Request, res: Response) => {
     const rawPerLoc = leadsPerLocation !== undefined ? parseInt(String(leadsPerLocation), 10) : NaN;
     const parsedLeadsPerLocation = Number.isFinite(rawPerLoc) ? Math.min(500, Math.max(1, rawPerLoc)) : undefined;
 
-    const leads = await gmbScraperService.searchGmb({
+    const progressive = await gmbScraperService.searchGmbProgressive({
       categories: targetCategories,
       category: targetCategories.join(', '),
       country: (country || 'USA').trim(),
@@ -58,9 +58,12 @@ scraperRouter.post('/search', async (req: Request, res: Response) => {
         requireWebsite: requireWebsite !== undefined ? Boolean(requireWebsite) : true,
         requireEmail: requireEmail !== undefined ? Boolean(requireEmail) : false,
       },
-      count: leads.length,
-      excludedDuplicatesCount: gmbScraperService.lastExcludedDuplicatesCount || 0,
-      leads,
+      count: progressive.leads.length,
+      excludedDuplicatesCount: progressive.excludedDuplicatesCount || 0,
+      leads: progressive.leads,
+      jobId: progressive.jobId,
+      backgroundPending: progressive.backgroundPending,
+      totalTarget: progressive.totalTarget,
     });
   } catch (error: any) {
     console.error('[scraperRouter.search] Error:', error);
@@ -70,6 +73,16 @@ scraperRouter.post('/search', async (req: Request, res: Response) => {
       error: error.message || 'Failed to scrape Google Business Profiles',
     });
   }
+});
+
+// GET /api/scraper/job/:jobId - Poll background progressive scrape job (>50 leads)
+scraperRouter.get('/job/:jobId', (req: Request, res: Response) => {
+  const jobId = Array.isArray(req.params.jobId) ? req.params.jobId[0] : req.params.jobId;
+  const job = gmbScraperService.getScrapeJob(jobId);
+  if (!job) {
+    return res.status(404).json({ success: false, error: 'Scrape job not found or expired' });
+  }
+  res.json({ success: true, job });
 });
 
 // POST /api/scraper/import - Import selected scraped leads directly into Outreach Dashboard database

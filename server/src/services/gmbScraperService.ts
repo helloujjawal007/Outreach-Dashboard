@@ -1,4 +1,5 @@
 import { spawn, execSync, type ChildProcess } from 'child_process';
+import { randomUUID } from 'node:crypto';
 import http from 'http';
 import net from 'net';
 import dns from 'dns/promises';
@@ -80,10 +81,40 @@ export interface GmbImportResult {
   automatedIntake?: any;
 }
 
+export interface ScrapeJobState {
+  jobId: string;
+  status: 'running' | 'completed' | 'failed';
+  totalTarget: number;
+  leads: ScrapedLeadItem[];
+  excludedDuplicatesCount: number;
+  error?: string;
+  updatedAt: number;
+}
+
 export class GmbScraperService {
   private portCounter = 9500;
   private dnsCache = new Map<string, { resolved: boolean; expires: number }>();
+  private scrapeJobs = new Map<string, ScrapeJobState>();
   public lastExcludedDuplicatesCount = 0;
+
+  public getScrapeJob(jobId: string): ScrapeJobState | null {
+    this.pruneScrapeJobs();
+    const job = this.scrapeJobs.get(jobId);
+    if (!job) return null;
+    return {
+      ...job,
+      leads: [...job.leads],
+    };
+  }
+
+  private pruneScrapeJobs(): void {
+    const cutoff = Date.now() - 30 * 60 * 1000;
+    for (const [id, job] of this.scrapeJobs.entries()) {
+      if (job.updatedAt < cutoff) {
+        this.scrapeJobs.delete(id);
+      }
+    }
+  }
 
   /**
    * Resolves the Google Chrome or Chromium executable path across macOS, Linux (Render/Docker/Ubuntu), and Windows.
@@ -477,16 +508,156 @@ export class GmbScraperService {
   }
 
   /**
-   * Searches Google Maps & Google Business Profiles for matching businesses
+   * Searches Google Maps & Google Business Profiles for matching businesses (full batch).
    */
   public async searchGmb(params: GmbSearchParams): Promise<ScrapedLeadItem[]> {
     const START_TIME = Date.now();
-    // Respect Render 100s gateway ceiling (~78s safe budget) while granting full ~115s budget on local/self-hosted hosts
     const defaultBudgetMs = process.env.RENDER ? 78000 : 115000;
     const configuredBudgetMs = parseInt(process.env.SCRAPER_TIMEOUT_MS || String(defaultBudgetMs), 10);
     const totalBudgetMs = Math.max(48000, Number.isFinite(configuredBudgetMs) ? configuredBudgetMs : defaultBudgetMs);
     const HARD_DEADLINE = START_TIME + totalBudgetMs;
     const CDP_DEADLINE = START_TIME + Math.round(totalBudgetMs * 0.55);
+
+    const effectiveLimit = Math.max(1, params.limit || 10);
+    const { selected } = await this.discoverRawListings(params, effectiveLimit, HARD_DEADLINE, CDP_DEADLINE);
+
+    console.log(`[GmbScraperService] ⚡ High-speed parallel verification & contact discovery for ${selected.length} listings (Elapsed: ${Date.now() - START_TIME}ms)...`);
+    const { enriched } = await this.enrichCandidatesBatch(selected, params, effectiveLimit, HARD_DEADLINE);
+
+    console.log(`[GmbScraperService] Completed GMB scrape: ${enriched.length} genuine businesses ready in ${Date.now() - START_TIME}ms.`);
+    const withEmailCount = enriched.filter((l) => Boolean(l.email)).length;
+    const withSiteCount = enriched.filter((l) => Boolean(l.website)).length;
+    logPipeline(
+      'LEAD_SCRAPED',
+      `Scraped ${enriched.length} lead(s) for "${params.categories?.join(', ') || params.category}" (${params.country || 'USA'}) [Email: ${withEmailCount}, Website: ${withSiteCount}]`
+    );
+    return enriched;
+  }
+
+  /**
+   * Progressive GMB search:
+   * - If limit <= 50: scrapes and returns all leads immediately.
+   * - If limit > 50: returns the first 50 enriched leads immediately (stopping the UI loader),
+   *   then enriches and streams the remaining leads in the background via jobId.
+   */
+  public async searchGmbProgressive(params: GmbSearchParams): Promise<{
+    leads: ScrapedLeadItem[];
+    jobId?: string;
+    backgroundPending: boolean;
+    totalTarget: number;
+    excludedDuplicatesCount: number;
+  }> {
+    const effectiveLimit = Math.max(1, params.limit || 10);
+    if (effectiveLimit <= 50) {
+      const leads = await this.searchGmb(params);
+      return {
+        leads,
+        backgroundPending: false,
+        totalTarget: effectiveLimit,
+        excludedDuplicatesCount: this.lastExcludedDuplicatesCount || 0,
+      };
+    }
+
+    const START_TIME = Date.now();
+    const defaultBudgetMs = process.env.RENDER ? 78000 : 115000;
+    const configuredBudgetMs = parseInt(process.env.SCRAPER_TIMEOUT_MS || String(defaultBudgetMs), 10);
+    const totalBudgetMs = Math.max(48000, Number.isFinite(configuredBudgetMs) ? configuredBudgetMs : defaultBudgetMs);
+    const HARD_DEADLINE = START_TIME + totalBudgetMs;
+    const CDP_DEADLINE = START_TIME + Math.round(totalBudgetMs * 0.55);
+
+    const { selected, excludedDuplicatesCount } = await this.discoverRawListings(
+      params,
+      effectiveLimit,
+      HARD_DEADLINE,
+      CDP_DEADLINE
+    );
+
+    const FIRST_BATCH_TARGET = 50;
+    console.log(
+      `[GmbScraperService] ⚡ Progressive Phase 1: enriching first ${FIRST_BATCH_TARGET} of ${selected.length} candidates...`
+    );
+    const { enriched: firstBatch, nextIndex } = await this.enrichCandidatesBatch(
+      selected,
+      params,
+      FIRST_BATCH_TARGET,
+      HARD_DEADLINE
+    );
+
+    const remainingCandidates = selected.slice(nextIndex);
+    const remainingTarget = Math.max(0, effectiveLimit - firstBatch.length);
+
+    if (remainingCandidates.length === 0 || remainingTarget === 0) {
+      return {
+        leads: firstBatch,
+        backgroundPending: false,
+        totalTarget: effectiveLimit,
+        excludedDuplicatesCount,
+      };
+    }
+
+    const jobId = randomUUID();
+    const job: ScrapeJobState = {
+      jobId,
+      status: 'running',
+      totalTarget: effectiveLimit,
+      leads: [...firstBatch],
+      excludedDuplicatesCount,
+      updatedAt: Date.now(),
+    };
+    this.pruneScrapeJobs();
+    this.scrapeJobs.set(jobId, job);
+
+    // Phase 2: enrich remaining leads in the background without blocking the HTTP response
+    void (async () => {
+      try {
+        const bgDeadline = Date.now() + 180000;
+        await this.enrichCandidatesBatch(
+          remainingCandidates,
+          params,
+          remainingTarget,
+          bgDeadline,
+          (chunkLeads) => {
+            if (chunkLeads.length > 0) {
+              const seen = new Set(job.leads.map((l) => `${l.businessName.toLowerCase()}|${(l.phone || '').trim()}`));
+              for (const item of chunkLeads) {
+                const key = `${item.businessName.toLowerCase()}|${(item.phone || '').trim()}`;
+                if (!seen.has(key) && job.leads.length < effectiveLimit) {
+                  seen.add(key);
+                  job.leads.push(item);
+                }
+              }
+              job.updatedAt = Date.now();
+            }
+          }
+        );
+        job.status = 'completed';
+        job.updatedAt = Date.now();
+        console.log(
+          `[GmbScraperService] ✅ Progressive Phase 2 completed (job=${jobId}): ${job.leads.length}/${effectiveLimit} leads ready.`
+        );
+      } catch (err: any) {
+        job.status = 'failed';
+        job.error = err?.message || 'Background enrichment failed';
+        job.updatedAt = Date.now();
+        console.warn(`[GmbScraperService] Background scrape job ${jobId} error:`, job.error);
+      }
+    })();
+
+    return {
+      leads: firstBatch,
+      jobId,
+      backgroundPending: true,
+      totalTarget: effectiveLimit,
+      excludedDuplicatesCount,
+    };
+  }
+
+  private async discoverRawListings(
+    params: GmbSearchParams,
+    effectiveLimit: number,
+    HARD_DEADLINE: number,
+    CDP_DEADLINE: number
+  ): Promise<{ selected: ScrapedLeadItem[]; excludedDuplicatesCount: number }> {
 
     const { category, categories, country, state, city = '', limit = 10, leadsPerLocation } = params;
     const cleanCity = (city || '').trim();
@@ -525,10 +696,10 @@ export class GmbScraperService {
       if (defaultLoc) locationQueries.push(defaultLoc);
     }
 
-    const effectiveLimit = Math.max(1, limit);
+    const normalizedEffectiveLimit = Math.max(1, limit || effectiveLimit);
     const candidateMultiplier = params.requireEmail ? 2 : 1;
-    const targetCandidateLimit = Math.min(500, effectiveLimit * candidateMultiplier);
-    const perLocationQuota = leadsPerLocation && leadsPerLocation > 0 ? leadsPerLocation : effectiveLimit;
+    const targetCandidateLimit = Math.min(500, normalizedEffectiveLimit * candidateMultiplier);
+    const perLocationQuota = leadsPerLocation && leadsPerLocation > 0 ? leadsPerLocation : normalizedEffectiveLimit;
 
     console.log(
       `[GmbScraperService] Initiating search for [${targetCategories.join(', ')}] across ${locationQueries.length} location(s): [${locationQueries.join('; ')}] (Target limit: ${effectiveLimit}, Leads/location quota: ${perLocationQuota}, RequireEmail: ${Boolean(params.requireEmail)})`
@@ -714,36 +885,58 @@ export class GmbScraperService {
     }
 
     // Limit to requested count (strictly authentic leads from Google Maps)
-    const selected = rawList.slice(0, targetCandidateLimit);
+    return {
+      selected: rawList.slice(0, targetCandidateLimit),
+      excludedDuplicatesCount: excludedDbDuplicatesCount,
+    };
+  }
 
-    // High-speed parallel verification of websites & genuine contact discovery
-    console.log(`[GmbScraperService] ⚡ High-speed parallel verification & contact discovery for ${selected.length} listings (Elapsed: ${Date.now() - START_TIME}ms)...`);
+  private async enrichCandidatesBatch(
+    selected: ScrapedLeadItem[],
+    params: GmbSearchParams,
+    targetCount: number,
+    HARD_DEADLINE: number,
+    onChunkReady?: (leads: ScrapedLeadItem[]) => void
+  ): Promise<{ enriched: ScrapedLeadItem[]; nextIndex: number }> {
+    const START_TIME = Date.now();
     const enriched: ScrapedLeadItem[] = [];
-    const chunkSize = 20; // High-throughput parallel crawl while bounding open TLS sockets
+    const chunkSize = 30; // High-throughput parallel crawl while bounding open TLS sockets
+    let nextIndex = 0;
 
     for (let i = 0; i < selected.length; i += chunkSize) {
-      if (enriched.length >= effectiveLimit) break;
+      if (enriched.length >= targetCount) {
+        nextIndex = i;
+        break;
+      }
 
       // Check if approaching deadline: preserve remaining leads immediately without further deep crawl
       if (Date.now() >= HARD_DEADLINE - 4000) {
         console.log(`[GmbScraperService] Approaching deadline (${Date.now() - START_TIME}ms elapsed). Preserving remaining ${selected.length - i} leads without deep crawl.`);
+        const fallbackBatch: ScrapedLeadItem[] = [];
         for (let j = i; j < selected.length; j++) {
-          if (enriched.length >= effectiveLimit) break;
+          nextIndex = j + 1;
+          if (enriched.length >= targetCount) break;
           const item = selected[j];
           const cleanWeb = this.normalizeGmbWebsiteUrl(item.website);
           if (params.requireWebsite !== false && !cleanWeb) continue;
           if (params.requireEmail === true && !item.email) continue;
-          enriched.push({
+          const preserved: ScrapedLeadItem = {
             ...item,
             website: cleanWeb,
             email: item.email && this.isValidBusinessEmail(item.email) ? item.email : '',
             emailDiscovered: Boolean(item.email),
-          });
+          };
+          enriched.push(preserved);
+          fallbackBatch.push(preserved);
+        }
+        if (onChunkReady && fallbackBatch.length > 0) {
+          onChunkReady(fallbackBatch);
         }
         break;
       }
 
       const chunk = selected.slice(i, i + chunkSize);
+      nextIndex = Math.min(selected.length, i + chunkSize);
       const processedChunk = await Promise.all(
         chunk.map(async (item) => {
           const normalizedGmbUrl = this.normalizeGmbWebsiteUrl(item.website);
@@ -814,22 +1007,21 @@ export class GmbScraperService {
       );
 
       const validProcessed = processedChunk.filter(Boolean) as ScrapedLeadItem[];
-      enriched.push(...validProcessed);
-      if (enriched.length >= effectiveLimit) {
+      const roomLeft = targetCount - enriched.length;
+      const accepted = validProcessed.slice(0, Math.max(0, roomLeft));
+      enriched.push(...accepted);
+      if (onChunkReady && accepted.length > 0) {
+        onChunkReady(accepted);
+      }
+      if (enriched.length >= targetCount) {
         break;
       }
     }
 
-    const finalEnriched = enriched.slice(0, effectiveLimit);
-
-    console.log(`[GmbScraperService] Completed GMB scrape: ${finalEnriched.length} genuine businesses ready in ${Date.now() - START_TIME}ms.`);
-    const withEmailCount = finalEnriched.filter((l) => Boolean(l.email)).length;
-    const withSiteCount = finalEnriched.filter((l) => Boolean(l.website)).length;
-    logPipeline(
-      'LEAD_SCRAPED',
-      `Scraped ${finalEnriched.length} lead(s) for "${params.categories?.join(', ') || params.category}" (${params.country || 'USA'}) [Email: ${withEmailCount}, Website: ${withSiteCount}]`
-    );
-    return finalEnriched;
+    return {
+      enriched: enriched.slice(0, targetCount),
+      nextIndex,
+    };
   }
 
   /**

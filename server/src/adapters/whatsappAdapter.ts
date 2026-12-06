@@ -132,6 +132,16 @@ export class WhatsAppAdapter {
       };
     }
 
+    // Hard QA/Test Guard: mock by default; if live WhatsApp is explicitly enabled, enforce allowlist
+    if (process.env.NODE_ENV === 'test' || process.env.QA_MODE === 'true') {
+      const QA_ALLOWLIST = ['team.onlinedigitalsolution@gmail.com'];
+      if (process.env.QA_ALLOW_LIVE_WHATSAPP === 'true' && !QA_ALLOWLIST.includes(rawPhone.toLowerCase())) {
+        throw new Error(
+          `[QA Recipient Guard] Blocked live WhatsApp dispatch to "${rawPhone}": in test/QA mode, recipients must be in [${QA_ALLOWLIST.join(', ')}].`
+        );
+      }
+    }
+
     const sendResult = await whatsappSessionService.sendMessage(rawPhone, text);
     if (!sendResult.success) {
       return {

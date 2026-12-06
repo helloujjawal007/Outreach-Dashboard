@@ -23,6 +23,23 @@ export const SLOTS = ['A', 'B', 'C', 'D', 'E'] as const;
 export type SlotId = typeof SLOTS[number];
 
 /**
+ * Super-admin emails used per virtual slot strictly for requesting Technical Dashboard audits.
+ * Outbound SMTP emails to leads are ALWAYS dispatched from cloudconsultancy.ad@gmail.com.
+ */
+export const SLOT_TD_REQUESTER_EMAILS: Record<SlotId, string> = {
+  A: 'ujjawalkumar5651@gmail.com',
+  B: 'ransh5035@gmail.com',
+  C: 'cloudconsultancy.ad@gmail.com',
+  D: 'team.onlinedigitalsolution@gmail.com',
+  E: 'hello.ujjawal007@gmail.com',
+};
+
+export function getTdRequesterEmail(slotId?: string | null): string {
+  const normalized = (slotId || '').trim().toUpperCase() as SlotId;
+  return SLOT_TD_REQUESTER_EMAILS[normalized] || SLOT_TD_REQUESTER_EMAILS.A;
+}
+
+/**
  * Masks a secret key for safe API/UI display, preserving only the last 4 characters.
  */
 export function maskSecret(secret?: string | null): string {
@@ -1523,6 +1540,7 @@ export class FiveSlotSenderService {
       email: string;
       slot_id?: string | null;
       audit_status?: string | null;
+      audit_requested_at?: string | null;
       audit_score?: number | null;
       audit_findings?: any;
       audit_key_takeaways?: string | null;
@@ -1533,6 +1551,7 @@ export class FiveSlotSenderService {
     options?: { forceRefresh?: boolean }
   ): Promise<{
     ready: boolean;
+    pending?: boolean;
     pdfPath?: string;
     pdfName?: string;
     httpStatus?: number;
@@ -1544,6 +1563,17 @@ export class FiveSlotSenderService {
     const cleanWebsite = (lead.website || '').trim();
     if (!cleanWebsite || !workflowRoutingService.hasValidWebsite(cleanWebsite)) {
       return { ready: false, reason: 'Invalid or missing website URL' };
+    }
+
+    // If TD audit is already running (5-7m async queue within 15m window), defer to end of queue without re-requesting
+    const existingReqMs = lead.audit_requested_at ? new Date(lead.audit_requested_at).getTime() : 0;
+    if (!options?.forceRefresh && lead.audit_status === 'pending' && existingReqMs && Date.now() - existingReqMs <= 15 * 60 * 1000) {
+      return {
+        ready: false,
+        pending: true,
+        source: 'technical-audit-dashboard',
+        reason: 'Audit already in progress in Technical Dashboard (5-7m window)',
+      };
     }
 
     // Step 1: Scraped Site URL
@@ -1594,8 +1624,11 @@ export class FiveSlotSenderService {
     const apiKey = process.env.OD_INTERNAL_API_KEY || env.OD_INTERNAL_API_KEY || 'od-secret-key-2026';
     const sharedSecret = (settings.td_shared_secret || 'td-secret-key-2026').trim();
     const allowFallback = process.env.ALLOW_LOCAL_AUDIT_FALLBACK !== 'false';
+    const slotMatch = slotLabel.match(/\(([A-E])\)/i);
+    const resolvedSlotId = lead.slot_id || (slotMatch ? slotMatch[1].toUpperCase() : 'A');
+    const requesterEmail = getTdRequesterEmail(resolvedSlotId);
 
-    logSlotStep(slotLabel, 2, `Dispatching "${cleanWebsite}" to Technical Audit Dashboard (${tdEndpoint})`, {
+    logSlotStep(slotLabel, 2, `Dispatching "${cleanWebsite}" to Technical Audit Dashboard (${tdEndpoint}) as ${requesterEmail}`, {
       source: 'technical-audit-dashboard',
     });
 
@@ -1622,6 +1655,7 @@ export class FiveSlotSenderService {
             'x-audit-secret': sharedSecret,
             'x-td-secret': sharedSecret,
             'x-od-secret': sharedSecret,
+            'x-user-email': requesterEmail,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
@@ -1630,6 +1664,10 @@ export class FiveSlotSenderService {
             companyName: lead.business_name,
             company: lead.business_name,
             leadId: lead.id,
+            slotId: resolvedSlotId,
+            requesterEmail,
+            userEmail: requesterEmail,
+            requestedBy: requesterEmail,
             forceRefresh: Boolean(options?.forceRefresh),
           }),
           signal: AbortSignal.timeout(45000),
@@ -1639,6 +1677,33 @@ export class FiveSlotSenderService {
 
         if (response.ok) {
           const data: any = await response.json().catch(() => null);
+          const isAsyncAccepted =
+            response.status === 202 ||
+            data?.status === 'pending' ||
+            data?.status === 'queued' ||
+            data?.status === 'processing' ||
+            data?.accepted === true;
+
+          if (isAsyncAccepted) {
+            await query(
+              `UPDATE leads SET audit_status = 'pending', audit_requested_at = NOW(), updated_at = NOW() WHERE id = $1`,
+              [lead.id]
+            );
+            logSlotStep(
+              slotLabel,
+              2,
+              `TD queued async audit for "${cleanWebsite}" via ${requesterEmail} (~5-7m). Moving lead to end of queue until ready.`,
+              { httpStatus: auditHttpStatus, source: 'technical-audit-dashboard' }
+            );
+            return {
+              ready: false,
+              pending: true,
+              httpStatus: auditHttpStatus,
+              source: 'technical-audit-dashboard',
+              reason: 'TD audit accepted asynchronously (5-7 mins)',
+            };
+          }
+
           if (
             data &&
             (data.status === 'completed' || data.status === 'ready') &&
@@ -1804,6 +1869,7 @@ export class FiveSlotSenderService {
           'SENT_TO_TD',
           `Sent website details to Technical Dashboard for "${lead.business_name}" (${lead.website}) [${slotLabel}] -> ${webhookUrl}`
         );
+        const requesterEmail = getTdRequesterEmail(lead.slot_id);
         const payload = {
           leadId: lead.id,
           website: lead.website,
@@ -1813,6 +1879,9 @@ export class FiveSlotSenderService {
           companyName: lead.business_name,
           contactName: lead.primary_contact_name,
           slotId: lead.slot_id || undefined,
+          requesterEmail,
+          userEmail: requesterEmail,
+          requestedBy: requesterEmail,
           callbackUrl,
         };
 
@@ -1824,6 +1893,7 @@ export class FiveSlotSenderService {
             'x-audit-secret': sharedSecret,
             'x-td-secret': sharedSecret,
             'x-od-secret': sharedSecret,
+            'x-user-email': requesterEmail,
           },
           body: JSON.stringify(payload),
           signal: AbortSignal.timeout(30000),
@@ -2638,13 +2708,22 @@ export class FiveSlotSenderService {
               candidate.audit_key_takeaways
             );
 
-            if (!isFollowUp && (!isAuditComplete || !validation.ready)) {
+            const candidateRequestedAtMs = candidate.audit_requested_at ? new Date(candidate.audit_requested_at).getTime() : 0;
+            const isAlreadyPendingInTd =
+              candidate.audit_status === 'pending' &&
+              candidateRequestedAtMs > 0 &&
+              Date.now() - candidateRequestedAtMs <= 15 * 60 * 1000;
+
+            if (!isFollowUp && !isAlreadyPendingInTd && (!isAuditComplete || !validation.ready)) {
               if (workflowRoutingService.hasValidWebsite(candidate.website)) {
                 try {
                   const auditRes = await this.ensureLeadAuditReady(candidate, slotLabel);
                   if (auditRes.ready) {
                     isAuditComplete = true;
                     validation = { ready: true, findings: [], score: 0 };
+                  } else if (auditRes.pending) {
+                    candidate.audit_status = 'pending';
+                    candidate.audit_requested_at = new Date().toISOString();
                   }
                 } catch (auditErr: any) {
                   console.warn(`[FiveSlotSenderService] On-the-fly audit error for lead ${candidate.id}:`, auditErr?.message);

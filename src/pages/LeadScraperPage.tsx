@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import {
   Compass,
   Search,
@@ -115,6 +115,15 @@ export function LeadScraperPage({ store, onNavigate }: Props) {
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [excludedDbDuplicates, setExcludedDbDuplicates] = useState<number>(0);
+  const [bgJobStatus, setBgJobStatus] = useState<'idle' | 'running' | 'completed' | 'failed'>('idle');
+  const [bgTarget, setBgTarget] = useState<number>(0);
+  const bgPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (bgPollRef.current) clearInterval(bgPollRef.current);
+    };
+  }, []);
 
   // Filter & Import State
   const [filterType, setFilterType] = useState<
@@ -528,6 +537,12 @@ export function LeadScraperPage({ store, onNavigate }: Props) {
       return;
     }
 
+    if (bgPollRef.current) {
+      clearInterval(bgPollRef.current);
+      bgPollRef.current = null;
+    }
+    setBgJobStatus('idle');
+    setBgTarget(0);
     setError(null);
     setIsScraping(true);
     setImportSuccess(null);
@@ -584,6 +599,45 @@ export function LeadScraperPage({ store, onNavigate }: Props) {
         // Default select all discovered leads
         const allIdx = new Set(leadsFiltered.map((_, i) => i));
         setSelectedIndices(allIdx);
+
+        // If >50 leads requested, first 50 are shown immediately & main loader stops; poll remaining in background
+        if (res.backgroundPending && res.jobId) {
+          const activeJobId = res.jobId;
+          setBgJobStatus('running');
+          setBgTarget(res.totalTarget || limit);
+
+          bgPollRef.current = setInterval(async () => {
+            try {
+              const jobRes = await api.getScrapeJobStatus(activeJobId);
+              if (!jobRes.success || !jobRes.job) return;
+              const jobLeads = (jobRes.job.leads || []).filter(
+                (l) => Boolean(l.website && l.website.trim()) && (!requireEmail || Boolean(l.email && l.email.includes('@')))
+              );
+
+              setScrapedLeads((prev) => {
+                if (jobLeads.length <= prev.length) return prev;
+                setSelectedIndices((prevSel) => {
+                  const nextSel = new Set(prevSel);
+                  for (let idx = prev.length; idx < jobLeads.length; idx++) {
+                    nextSel.add(idx);
+                  }
+                  return nextSel;
+                });
+                return jobLeads;
+              });
+
+              if (jobRes.job.status === 'completed' || jobRes.job.status === 'failed') {
+                setBgJobStatus(jobRes.job.status);
+                if (bgPollRef.current) {
+                  clearInterval(bgPollRef.current);
+                  bgPollRef.current = null;
+                }
+              }
+            } catch {
+              // Ignore transient poll errors; next interval retries
+            }
+          }, 2000);
+        }
 
         // Pre-fill suggested batch name
         const catsDisplay =
@@ -1622,6 +1676,17 @@ export function LeadScraperPage({ store, onNavigate }: Props) {
       {/* Scraped Results Section */}
       {scrapedLeads.length > 0 && (
         <div className="space-y-4">
+          {bgJobStatus === 'running' && (
+            <div className="flex items-center justify-between gap-3 px-4 py-2.5 bg-indigo-50 border border-indigo-200 rounded-xl text-indigo-900 text-xs font-semibold shadow-2xs">
+              <div className="flex items-center gap-2">
+                <Loader2 size={15} className="animate-spin text-indigo-600 shrink-0" />
+                <span>
+                  First {Math.min(50, scrapedLeads.length)} leads ready! Fetching remaining leads in background ({scrapedLeads.length} / {bgTarget} loaded)...
+                </span>
+              </div>
+              <span className="text-[11px] font-bold text-indigo-700">Live Streaming</span>
+            </div>
+          )}
           {/* CRM Database Deduplication Status Banner */}
           <div className="flex items-center justify-between gap-3 px-4 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-900 text-xs font-semibold shadow-2xs">
             <div className="flex items-center gap-2">

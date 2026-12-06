@@ -291,6 +291,19 @@ export class WhatsAppSessionService {
     recipientPhone: string,
     text: string
   ): Promise<{ success: boolean; messageId?: string; error?: string }> {
+    // Hard QA/Test Guard: Baileys/WhatsApp mocked by default; live sends require explicit flag + allowlist
+    if (process.env.NODE_ENV === 'test' || process.env.QA_MODE === 'true') {
+      const QA_ALLOWLIST = ['team.onlinedigitalsolution@gmail.com'];
+      if (process.env.QA_ALLOW_LIVE_WHATSAPP !== 'true') {
+        return { success: true, messageId: `mock_wa_${Date.now()}` };
+      }
+      if (!QA_ALLOWLIST.includes((recipientPhone || '').trim().toLowerCase())) {
+        throw new Error(
+          `[QA Recipient Guard] Blocked live WhatsApp sendMessage to "${recipientPhone}": not in allowlist [${QA_ALLOWLIST.join(', ')}].`
+        );
+      }
+    }
+
     if (!this.sock || this.state.status !== 'connected') {
       return { success: false, error: 'WhatsApp session is not connected. Link your phone first.' };
     }

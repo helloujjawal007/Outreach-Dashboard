@@ -79,7 +79,9 @@ auditRouter.get('/download/:filename', async (req: Request, res: Response) => {
     // Auth check: respect QA auth bypass when active; otherwise require valid session or 60s scoped token
     if (!isAuthBypassed()) {
       const sessionToken = extractToken(req);
-      const hasSessionAuth = sessionToken ? verifySessionToken(sessionToken) : false;
+      const hasSessionAuth = sessionToken
+        ? (verifySessionToken(sessionToken) || verifyScopedPdfToken(rawFilename, sessionToken))
+        : false;
 
       const queryToken = typeof req.query.token === 'string' ? req.query.token : undefined;
       const hasScopedAuth = queryToken

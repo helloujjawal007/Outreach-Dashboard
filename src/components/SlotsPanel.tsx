@@ -24,6 +24,7 @@ import {
   History,
   MessageCircle,
   QrCode,
+  Trash2,
 } from 'lucide-react';
 
 export function SlotsPanel() {
@@ -33,6 +34,8 @@ export function SlotsPanel() {
   const [schedulerState, setSchedulerState] = useState<'active' | 'standby' | 'stopped' | 'tripped'>('standby');
   const [hasPendingLeads, setHasPendingLeads] = useState(false);
   const [activeList, setActiveList] = useState<{ id: string; name: string } | null>(null);
+  const [queuedSchedules, setQueuedSchedules] = useState<Array<{ id: string; listId: string; listName: string }>>([]);
+  const [deletingHistoryKey, setDeletingHistoryKey] = useState<string | null>(null);
   const [updatingPresetMin, setUpdatingPresetMin] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [isTickRunning, setIsTickRunning] = useState(false);
@@ -103,6 +106,7 @@ export function SlotsPanel() {
         setSettings(res.settings);
         setActiveSlotNow(res.activeSlotNow);
         setActiveList(res.activeList || null);
+        setQueuedSchedules(res.queuedSchedules || []);
         const derivedPending =
           res.hasPendingLeads ??
           res.slots.some((s) => (s.waitingCount ?? 0) > 0 || (s.readyToSendCount ?? 0) > 0 || (s.dueFollowupCount ?? 0) > 0);
@@ -504,6 +508,27 @@ export function SlotsPanel() {
                   </button>
                 </span>
               )}
+
+              {queuedSchedules.map((q, idx) => (
+                <span
+                  key={q.id}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-50 text-sky-700 border border-sky-200"
+                  title={`Queued #${idx + 1}: will auto-start when current list finishes`}
+                >
+                  <span>Queued #{idx + 1}: {q.listName}</span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await api.removeQueuedListSchedule(q.id).catch(() => {});
+                      fetchStatus();
+                    }}
+                    className="ml-0.5 text-sky-500 hover:text-sky-900 font-black cursor-pointer"
+                    title="Remove from Schedule Queue"
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
 
               {/* Active / Standby / Stopped Indicator */}
               {!isSenderActive ? (
@@ -1131,6 +1156,7 @@ export function SlotsPanel() {
                     <th className="px-3 py-2 font-bold text-right">Pending</th>
                     <th className="px-3 py-2 font-bold">Slot Breakdown (A–E)</th>
                     <th className="px-3 py-2 font-bold text-right">Last Sent</th>
+                    <th className="px-3 py-2 font-bold text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/70 bg-white">
@@ -1207,6 +1233,47 @@ export function SlotsPanel() {
                                 minute: '2-digit',
                               })
                             : '—'}
+                        </td>
+                        <td className="px-3 py-2 text-right whitespace-nowrap">
+                          {lst.pendingCount === 0 ? (
+                            <button
+                              type="button"
+                              disabled={deletingHistoryKey === key}
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                setDeletingHistoryKey(key);
+                                try {
+                                  const res = await api.deleteListSendingHistory(key);
+                                  if (res.success) {
+                                    if (historyListFilter === key) {
+                                      setHistoryListFilter('all');
+                                    }
+                                    setFeedback(`🗑️ Deleted sending history for "${lst.listName}" (${res.deletedHistoryCount} log entries removed).`);
+                                    await Promise.all([fetchHistory(), fetchStatus()]);
+                                  } else {
+                                    setFeedback(`⚠️ ${res.error || 'Failed to delete list history'}`);
+                                  }
+                                } catch (err: any) {
+                                  setFeedback(`❌ ${err?.message || 'Failed to delete list history'}`);
+                                } finally {
+                                  setDeletingHistoryKey(null);
+                                  setTimeout(() => setFeedback(null), 5000);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-semibold text-rose-600 hover:text-rose-800 hover:bg-rose-50 border border-rose-200 transition-colors cursor-pointer disabled:opacity-50"
+                              title={`Delete sending history for "${lst.listName}" (CRM leads remain intact)`}
+                            >
+                              <Trash2 size={11} />
+                              <span>{deletingHistoryKey === key ? 'Deleting...' : 'Delete'}</span>
+                            </button>
+                          ) : (
+                            <span
+                              className="text-[10px] text-slate-400"
+                              title="Available once all pending leads in this list finish sending"
+                            >
+                              In progress
+                            </span>
+                          )}
                         </td>
                       </tr>
                     );

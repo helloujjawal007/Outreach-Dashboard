@@ -49,6 +49,7 @@ import type {
   AiDiagnosticReport,
   SlotSenderSettings,
   SlotsOverviewResponse,
+  QueuedListSchedule,
   SlotHistoryResponse,
   FailureLogsResponse,
 } from '@/types';
@@ -2152,6 +2153,43 @@ export const api = {
     return request('/slots/terminate', {
       method: 'POST',
       body: JSON.stringify(options || {}),
+    });
+  },
+
+  async queueListSchedule(params: {
+    listId: string;
+    listName?: string;
+    slotCycleMin?: number;
+    slotOffsetMin?: number;
+    globalMinGapSec?: number;
+    scheduledFor?: string | null;
+  }): Promise<{
+    success: boolean;
+    queuedSchedules: QueuedListSchedule[];
+    added: QueuedListSchedule;
+  }> {
+    return request('/slots/queue-list', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    });
+  },
+
+  async removeQueuedListSchedule(queueId: string): Promise<{
+    success: boolean;
+    queuedSchedules: QueuedListSchedule[];
+  }> {
+    return request(`/slots/queue/${encodeURIComponent(queueId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async deleteListSendingHistory(listKey: string): Promise<{
+    success: boolean;
+    deletedHistoryCount: number;
+    error?: string;
+  }> {
+    return request(`/slots/history/${encodeURIComponent(listKey)}`, {
+      method: 'DELETE',
     });
   },
 

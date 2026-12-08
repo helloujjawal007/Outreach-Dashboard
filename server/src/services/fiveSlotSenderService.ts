@@ -49,6 +49,17 @@ export function maskSecret(secret?: string | null): string {
   return `••••••••${trimmed.slice(-4)}`;
 }
 
+export interface QueuedListSchedule {
+  id: string;
+  listId: string;
+  listName: string;
+  slotCycleMin: number;
+  slotOffsetMin: number;
+  globalMinGapSec: number;
+  scheduledFor: string | null;
+  queuedAt: string;
+}
+
 export interface SlotSenderSettings {
   slot_cycle_min: number;
   slot_cycle_minutes?: number;
@@ -72,6 +83,7 @@ export interface SlotSenderSettings {
   whatsapp_cold_outreach_enabled?: boolean;
   whatsapp_daily_limit?: number;
   active_list_id?: string | null;
+  queued_schedules?: QueuedListSchedule[];
 }
 
 export interface SlotLeadMilestone {
@@ -493,6 +505,7 @@ export class FiveSlotSenderService {
         `UPDATE slot_sender_settings
          SET is_active = CASE WHEN $1 THEN false ELSE is_active END,
              active_list_id = NULL,
+             queued_schedules = '[]'::jsonb,
              updated_at = NOW()
          WHERE id = 'default'`,
         [pauseSender]
@@ -653,6 +666,7 @@ export class FiveSlotSenderService {
           td_shared_secret: resolvedInboundSecret,
           td_callback_secret: resolvedCallbackSecret,
           whatsapp_cold_outreach_enabled: row.whatsapp_cold_outreach_enabled ?? false,
+          queued_schedules: Array.isArray(row.queued_schedules) ? row.queued_schedules : [],
           whatsapp_daily_limit: row.whatsapp_daily_limit ?? 20,
           active_list_id: row.active_list_id || null,
         };
@@ -979,6 +993,144 @@ export class FiveSlotSenderService {
     }
 
     return updated;
+  }
+
+  /**
+   * Appends a list schedule to the queued_schedules list so it runs automatically
+   * after the currently active schedule completes.
+   */
+  async enqueueListSchedule(params: {
+    listId: string;
+    listName?: string;
+    slotCycleMin?: number;
+    slotOffsetMin?: number;
+    globalMinGapSec?: number;
+    scheduledFor?: string | null;
+  }): Promise<{ queuedSchedules: QueuedListSchedule[]; added: QueuedListSchedule }> {
+    const settings = await this.getSettings();
+    const existing = Array.isArray(settings.queued_schedules) ? [...settings.queued_schedules] : [];
+
+    let resolvedName = (params.listName || '').trim();
+    if (!resolvedName) {
+      if (params.listId === 'all' || params.listId === 'all-leads') {
+        resolvedName = 'All Leads';
+      } else {
+        const listRes = await query<{ name: string }>(`SELECT name FROM lists WHERE id = $1`, [params.listId]).catch(() => ({ rows: [] as any[] }));
+        resolvedName = listRes.rows[0]?.name || params.listId;
+      }
+    }
+
+    const cycleMin = Math.max(1, Number(params.slotCycleMin) || settings.slot_cycle_min || 10);
+    const offsetMin = params.slotOffsetMin !== undefined
+      ? Math.max(0.1, Number(params.slotOffsetMin))
+      : Number(Math.max(0.1, cycleMin / 5).toFixed(2));
+    const minGapSec = params.globalMinGapSec !== undefined
+      ? Math.max(60, Number(params.globalMinGapSec))
+      : Math.max(60, Math.floor(offsetMin * 60 * 0.75));
+
+    const entry: QueuedListSchedule = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      listId: params.listId,
+      listName: resolvedName,
+      slotCycleMin: cycleMin,
+      slotOffsetMin: offsetMin,
+      globalMinGapSec: minGapSec,
+      scheduledFor: params.scheduledFor || null,
+      queuedAt: new Date().toISOString(),
+    };
+
+    existing.push(entry);
+    await query(
+      `UPDATE slot_sender_settings SET queued_schedules = $1::jsonb, updated_at = NOW() WHERE id = 'default'`,
+      [JSON.stringify(existing)]
+    );
+
+    logPipeline('SCHEDULED_EMAIL', `Added list "${resolvedName}" to Schedule Queue (position #${existing.length})`);
+    return { queuedSchedules: existing, added: entry };
+  }
+
+  /**
+   * Removes a specific queued list schedule by id.
+   */
+  async removeQueuedListSchedule(queueId: string): Promise<{ queuedSchedules: QueuedListSchedule[] }> {
+    const settings = await this.getSettings();
+    const existing = Array.isArray(settings.queued_schedules) ? settings.queued_schedules : [];
+    const next = existing.filter((item) => item.id !== queueId);
+    await query(
+      `UPDATE slot_sender_settings SET queued_schedules = $1::jsonb, updated_at = NOW() WHERE id = 'default'`,
+      [JSON.stringify(next)]
+    );
+    return { queuedSchedules: next };
+  }
+
+  /**
+   * Promotes the next queued list schedule into the active 5-slot sender when the current list finishes.
+   */
+  private async promoteNextQueuedSchedule(): Promise<QueuedListSchedule | null> {
+    const settings = await this.getSettings();
+    const queue = Array.isArray(settings.queued_schedules) ? [...settings.queued_schedules] : [];
+
+    while (queue.length > 0) {
+      const next = queue.shift()!;
+      const isAll = next.listId === 'all' || next.listId === 'all-leads';
+
+      if (!isAll) {
+        const existsRes = await query<{ id: string }>(`SELECT id FROM lists WHERE id = $1`, [next.listId]);
+        if (existsRes.rows.length === 0) {
+          console.warn(`[FiveSlotSenderService] Skipping deleted queued list "${next.listName}" (${next.listId})`);
+          continue;
+        }
+      }
+
+      const nowMs = Date.now();
+      const targetAnchorMs = next.scheduledFor ? new Date(next.scheduledFor).getTime() : NaN;
+      const resolvedAnchor =
+        Number.isFinite(targetAnchorMs) && targetAnchorMs > nowMs
+          ? new Date(targetAnchorMs).toISOString()
+          : new Date().toISOString();
+
+      await query(
+        `UPDATE slot_sender_settings
+         SET queued_schedules = $1::jsonb,
+             active_list_id = $2,
+             slot_cycle_min = $3,
+             slot_offset_min = $4,
+             global_min_gap_sec = $5,
+             anchor_timestamp = $6,
+             is_active = true,
+             updated_at = NOW()
+         WHERE id = 'default'`,
+        [
+          JSON.stringify(queue),
+          isAll ? null : next.listId,
+          next.slotCycleMin,
+          next.slotOffsetMin,
+          next.globalMinGapSec,
+          resolvedAnchor,
+        ]
+      );
+
+      const assignRes = await this.autoAssignUnassignedLeads({
+        listId: isAll ? undefined : next.listId,
+        rebalanceAll: false,
+        replaceExisting: true,
+      });
+
+      console.log(`[FiveSlotSenderService] 🔄 Promoted queued schedule "${next.listName}" (${assignRes.assignedCount} leads assigned).`);
+      logPipeline(
+        'SCHEDULED_EMAIL',
+        `Previous list completed — auto-started queued list "${next.listName}" (${assignRes.assignedCount} leads assigned)`
+      );
+      return next;
+    }
+
+    // Persist empty queue if all remaining items were deleted lists
+    if ((settings.queued_schedules?.length || 0) > 0) {
+      await query(
+        `UPDATE slot_sender_settings SET queued_schedules = '[]'::jsonb, updated_at = NOW() WHERE id = 'default'`
+      );
+    }
+    return null;
   }
 
   /**
@@ -2278,7 +2430,8 @@ export class FiveSlotSenderService {
         }
       }
 
-      if (!filterTestBatch) {
+      // Only auto-assign unassigned leads when a list schedule is active; never pull unscheduled CRM leads automatically
+      if (!filterTestBatch && scopedListId) {
         await this.autoAssignUnassignedLeads({
           listId: scopedListId,
         }).catch((err) => {
@@ -2286,10 +2439,10 @@ export class FiveSlotSenderService {
         });
       }
 
-      // Empty-queue Standby Guard (non-forced production ticks): stay idle unless there are leads awaiting outreach
+      // Empty-queue Standby Guard (non-forced production ticks): stay idle unless there are scheduled/assigned leads awaiting outreach
       if (!filterTestBatch && !isForced) {
         const pendingParams: any[] = [];
-        let pendingListFilter = '';
+        let pendingListFilter = 'AND slot_id IS NOT NULL';
         if (scopedListId) {
           pendingParams.push(scopedListId);
           pendingListFilter = `AND (slot_id IS NOT NULL OR id IN (SELECT lead_id FROM lead_list_memberships WHERE list_id = $${pendingParams.length}))`;
@@ -2312,18 +2465,26 @@ export class FiveSlotSenderService {
           pendingParams
         );
         if (!pendingCheck.rows[0]?.has_pending) {
-          logPipelineThrottled(
-            'tick-status',
-            Number.MAX_SAFE_INTEGER,
-            'EMAIL_COUNTDOWN',
-            'Scheduler standby: No leads waiting in queue to send',
-            'standby'
-          );
-          return {
-            activeSlot: null,
-            dispatched: false,
-            reason: 'Standby: No leads waiting in queue to send',
-          };
+          // If another list is waiting in the Schedule Queue, promote it automatically now
+          const promoted = await this.promoteNextQueuedSchedule();
+          if (!promoted) {
+            logPipelineThrottled(
+              'tick-status',
+              Number.MAX_SAFE_INTEGER,
+              'EMAIL_COUNTDOWN',
+              'Scheduler standby: No leads waiting in queue to send',
+              'standby'
+            );
+            return {
+              activeSlot: null,
+              dispatched: false,
+              reason: 'Standby: No leads waiting in queue to send',
+            };
+          }
+          // Reload settings after promotion so the rest of this tick uses the newly promoted schedule
+          const promotedSettings = await this.getSettings();
+          Object.assign(settings, promotedSettings);
+          scopedListId = settings.active_list_id || undefined;
         }
       }
 
@@ -3356,6 +3517,7 @@ export class FiveSlotSenderService {
     schedulerState: 'active' | 'standby' | 'stopped' | 'tripped';
     hasPendingLeads: boolean;
     activeList: { id: string; name: string } | null;
+    queuedSchedules: QueuedListSchedule[];
     circuitBreaker: {
       tripped: boolean;
       failures: number;
@@ -3552,7 +3714,7 @@ export class FiveSlotSenderService {
       totalAssignedPending += v.waitingCount + v.dueFollowup;
     });
 
-    const hasPendingLeads = totalAssignedPending > 0 || hasUnassignedPending;
+    const hasPendingLeads = totalAssignedPending > 0 || (Boolean(activeList) && hasUnassignedPending);
     const isStopped = !rawSettings.is_active;
     const isTripped = Boolean(this.isCircuitBreakerTripped || rawSettings.circuit_breaker_tripped);
     const schedulerState: 'active' | 'standby' | 'stopped' | 'tripped' = isStopped
@@ -3639,6 +3801,7 @@ export class FiveSlotSenderService {
       schedulerState,
       hasPendingLeads,
       activeList,
+      queuedSchedules: rawSettings.queued_schedules || [],
       circuitBreaker: {
         tripped: this.isCircuitBreakerTripped,
         failures: this.consecutiveAuthFailures,
@@ -3992,11 +4155,14 @@ export class FiveSlotSenderService {
 
     const listsSummary: SlotListSummary[] = [];
     for (const summary of listMap.values()) {
+      let hasAnySlotAssigned = false;
       for (const s of SLOTS) {
         const b = summary.slots[s];
         b.completed = (b.assigned > 0 || b.sent > 0) && b.remaining === 0;
+        if (b.assigned > 0) hasAnySlotAssigned = true;
       }
-      if (summary.listName === 'Invalid List' && summary.totalLeads === 0 && summary.sentCount === 0 && summary.failedCount === 0) {
+      // Only show lists that have sending history, failed logs, or active/assigned slot activity
+      if (summary.sentCount === 0 && summary.failedCount === 0 && summary.pendingCount === 0 && !hasAnySlotAssigned) {
         continue;
       }
       listsSummary.push(summary);
@@ -4116,6 +4282,79 @@ export class FiveSlotSenderService {
       slotSummaries,
       entries,
       totalEntries,
+    };
+  }
+
+  /**
+   * Deletes Slot Sending History & List Breakdown for a completed list (pendingCount === 0).
+   * Preserves all CRM leads and the list itself.
+   */
+  async deleteListSendingHistory(listKey: string): Promise<{
+    success: boolean;
+    deletedHistoryCount: number;
+    error?: string;
+  }> {
+    const cleanKey = (listKey || '').trim();
+    if (!cleanKey) {
+      return { success: false, deletedHistoryCount: 0, error: 'listKey is required' };
+    }
+
+    const isDirect = cleanKey === '__direct__';
+    if (!isDirect && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanKey)) {
+      return { success: false, deletedHistoryCount: 0, error: 'Invalid list ID' };
+    }
+
+    if (!isDirect) {
+      const pendingRes = await query<{ pending_count: number }>(
+        `SELECT COUNT(*)::int AS pending_count
+         FROM lead_list_memberships llm
+         JOIN leads l ON l.id = llm.lead_id
+         WHERE llm.list_id = $1
+           AND l.deleted_at IS NULL
+           AND l.slot_id IS NOT NULL
+           AND (l.status IN ('active', 'queued') OR l.status IS NULL)
+           AND (l.consent_status = 'none' OR l.consent_status IS NULL)
+           AND (l.outreach_stage IS NULL OR l.outreach_stage NOT IN ('followup_1', 'followup_2', 'followup_3', 'completed', 'skipped_no_opportunity'))`,
+        [cleanKey]
+      );
+      const pendingCount = pendingRes.rows[0]?.pending_count || 0;
+      if (pendingCount > 0) {
+        return {
+          success: false,
+          deletedHistoryCount: 0,
+          error: `Cannot delete history while ${pendingCount} scheduled lead(s) are still pending in this list.`,
+        };
+      }
+    }
+
+    const delRes = isDirect
+      ? await query(`DELETE FROM slot_send_history WHERE list_id IS NULL`)
+      : await query(`DELETE FROM slot_send_history WHERE list_id = $1`, [cleanKey]);
+
+    if (!isDirect) {
+      await query(
+        `UPDATE leads
+         SET slot_id = NULL,
+             slot_assigned_at = NULL,
+             claimed_stage = NULL,
+             claimed_at = NULL,
+             updated_at = NOW()
+         WHERE slot_id IS NOT NULL
+           AND id IN (SELECT lead_id FROM lead_list_memberships WHERE list_id = $1)`,
+        [cleanKey]
+      );
+      await query(
+        `UPDATE slot_sender_settings
+         SET active_list_id = NULL,
+             updated_at = NOW()
+         WHERE id = 'default' AND active_list_id = $1`,
+        [cleanKey]
+      );
+    }
+
+    return {
+      success: true,
+      deletedHistoryCount: delRes.rowCount || 0,
     };
   }
 

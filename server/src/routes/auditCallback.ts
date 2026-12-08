@@ -9,6 +9,7 @@ import { suppressionService } from '../services/suppressionService';
 import { isValidPdfBuffer, normalizeAuditFinding, validateAuditAsset } from '../utils/auditPolicy';
 import { serviceRecommendationEngine } from '../services/serviceRecommendationEngine';
 import { technicalAuditPdfService } from '../services/technicalAuditPdfService';
+import { stageOutreachService } from '../services/stageOutreachService';
 import type { ClientAuditReport } from '../services/clientAuditIntelligenceService';
 import { logPipeline, logPipelineError } from '../utils/pipelineLogger';
 
@@ -488,6 +489,7 @@ auditCallbackRouter.post('/', async (req: Request, res: Response) => {
       ['bounced', 'opted_out', 'unsubscribed', 'complaint', 'spam'].includes(lead.consent_status) ||
       (await suppressionService.isSuppressed({ email: lead.email, phone: lead.phone })).suppressed;
 
+    let effectiveStatus = lead.status;
     if (lead.status === 'manual_review' && !isSuppressedLead) {
       const openAuditFailures = await query<{ id: string }>(
         `SELECT id FROM failure_log 
@@ -514,6 +516,7 @@ auditCallbackRouter.post('/', async (req: Request, res: Response) => {
            WHERE id = $1`,
           [leadId]
         );
+        effectiveStatus = 'active';
         console.log(`[AuditCallback] 🔄 Late callback arrived! Safely un-stranded "${lead.business_name}" (${leadId}) to active queue.`);
       } else {
         console.log(`[AuditCallback] 🛡️ Preserved manual_review status for "${lead.business_name}" (${leadId}): has send failure or non-audit quarantine.`);
@@ -539,6 +542,38 @@ auditCallbackRouter.post('/', async (req: Request, res: Response) => {
       `Received JSON for ${slotLabel}: "${lead.business_name}" (${lead.website || 'no-site'}) | Score: ${validation.score}/100 | Findings: ${validation.findings.length} | PDF: ${finalPdfName || 'None'}`
     );
 
+    // 8. Trigger email outreach immediately when TD output arrives (if contactable and not already sent/completed)
+    const canSendEmailOnCallback =
+      Boolean(lead.email && lead.email.trim()) &&
+      !isSuppressedLead &&
+      effectiveStatus !== 'manual_review' &&
+      effectiveStatus !== 'completed' &&
+      effectiveStatus !== 'inactive' &&
+      (!lead.outreach_stage || lead.outreach_stage === 'initial');
+
+    if (canSendEmailOnCallback) {
+      void stageOutreachService
+        .sendNextStageToLead(leadId)
+        .then((dispatchRes) => {
+          if (dispatchRes.success && !dispatchRes.skipped) {
+            console.log(`[AuditCallback] 📧 Sent audit email to "${lead.business_name}" (${lead.email}) immediately after TD output.`);
+            logPipeline(
+              'EMAIL_SENT',
+              `Auto-sent audit email on TD output to "${lead.business_name}" (${lead.email}) [${dispatchRes.stageLabel}]`
+            );
+          } else if (dispatchRes.skipped) {
+            console.log(`[AuditCallback] ⏭️ Skipped auto-email for "${lead.business_name}": ${dispatchRes.reason}`);
+          } else {
+            console.warn(`[AuditCallback] ⚠️ Auto-email failed for "${lead.business_name}": ${dispatchRes.reason}`);
+            logPipelineError(`TD Callback Email | ${slotLabel}`, `Failed sending email for "${lead.business_name}": ${dispatchRes.reason || 'Unknown error'}`);
+          }
+        })
+        .catch((dispatchErr: any) => {
+          console.error(`[AuditCallback] ❌ Exception sending email after TD output for "${lead.business_name}":`, dispatchErr?.message);
+          logPipelineError(`TD Callback Email | ${slotLabel}`, `Exception sending email for "${lead.business_name}"`, dispatchErr);
+        });
+    }
+
     res.json({
       success: true,
       message: 'Audit takeaways and PDF report successfully stored for lead',
@@ -547,6 +582,7 @@ auditCallbackRouter.post('/', async (req: Request, res: Response) => {
       score: validation.score,
       findingsCount: validation.findings.length,
       pdfStored: Boolean(finalPdfPath && fs.existsSync(finalPdfPath)),
+      emailDispatchTriggered: canSendEmailOnCallback,
     });
   } catch (err: any) {
     console.error('[AuditCallback] Processing exception:', err);

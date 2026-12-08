@@ -377,7 +377,7 @@ export async function runMigrations() {
           send_window_start_hour INT NOT NULL DEFAULT 0,
           send_window_end_hour INT NOT NULL DEFAULT 24,
           weekdays_only BOOLEAN NOT NULL DEFAULT false,
-          is_active BOOLEAN NOT NULL DEFAULT true,
+          is_active BOOLEAN NOT NULL DEFAULT false,
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
       ALTER TABLE slot_sender_settings
@@ -394,7 +394,8 @@ export async function runMigrations() {
         ADD COLUMN IF NOT EXISTS active_list_id UUID DEFAULT NULL,
         ADD COLUMN IF NOT EXISTS td_callback_secret TEXT DEFAULT '',
         ADD COLUMN IF NOT EXISTS slot_offsets_min JSONB NOT NULL DEFAULT '[0, 2, 4, 6, 8]'::jsonb,
-        ADD COLUMN IF NOT EXISTS slot_batch_size INT NOT NULL DEFAULT 1;
+        ADD COLUMN IF NOT EXISTS slot_batch_size INT NOT NULL DEFAULT 1,
+        ADD COLUMN IF NOT EXISTS queued_schedules JSONB NOT NULL DEFAULT '[]'::jsonb;
 
       CREATE TABLE IF NOT EXISTS slot_turn_state (
         slot_id VARCHAR(4) PRIMARY KEY CHECK (slot_id IN ('A', 'B', 'C', 'D', 'E')),
@@ -412,7 +413,7 @@ export async function runMigrations() {
         ALTER COLUMN slot_offset_min TYPE NUMERIC USING slot_offset_min::numeric;
 
       INSERT INTO slot_sender_settings (id, slot_cycle_min, slot_offset_min, anchor_timestamp, td_endpoint_url, td_shared_secret, max_audit_retries, daily_send_limit, send_window_start_hour, send_window_end_hour, weekdays_only, is_active)
-      VALUES ('default', 10, 2, '2026-01-01 00:00:00+00', '', 'td-secret-key-2026', 3, 150, 0, 24, false, true)
+      VALUES ('default', 10, 2, '2026-01-01 00:00:00+00', '', 'td-secret-key-2026', 3, 150, 0, 24, false, false)
       ON CONFLICT (id) DO NOTHING;
 
       -- Ensure existing settings are updated to 24/7 send window across all days

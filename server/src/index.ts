@@ -138,8 +138,8 @@ app.use((req: Request, res: Response, next: NextFunction) => {
     return res.status(403).json({ success: false, error: 'Access forbidden: invalid path tokens' });
   }
 
-  // Block hidden files or directories (.env, .git, etc.)
-  if (/(^|\/)\./.test(lower)) {
+  // Block hidden files or directories (.env, .git, etc.), except standard /.well-known/ discovery
+  if (/(^|\/)\./.test(lower) && !lower.startsWith('/.well-known/')) {
     return res.status(403).json({ success: false, error: 'Access forbidden: hidden resources restricted' });
   }
 
@@ -343,6 +343,11 @@ function run10MinAuditPdfCleanup() {
   }
 }
 
+
+// Silence browser/extension WebMCP discovery probes cleanly
+app.get('/.well-known/webmcp.json', (_req: Request, res: Response) => {
+  res.status(200).json({ tools: [] });
+});
 
 // Serve static client bundle in deployment
 const distPath = path.resolve(process.cwd(), 'dist');

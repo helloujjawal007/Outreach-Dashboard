@@ -594,8 +594,7 @@ export class TechnicalAuditPdfService {
     </div>
     <div style="text-align: right;">
       <div style="font-size: 10.5px; font-weight: 600; color: #334155;">Prepared: ${this.escapeHtml(formattedDate)}</div>
-      ${report.auditId ? `<div style="font-size: 9.5px; font-weight: 700; color: #0d9488; margin-top: 2px;">Audit Ref: ${this.escapeHtml(report.auditId)}</div>` : ''}
-      <div style="font-size: 9.5px; color: #64748b; margin-top: 2px;">Confidential Report for ${this.escapeHtml(cleanBiz)}</div>
+      <div style="font-size: 9.5px; color: #64748b; margin-top: 2px;">Report for ${this.escapeHtml(cleanBiz)}</div>
     </div>
   </div>
 
@@ -654,7 +653,7 @@ export class TechnicalAuditPdfService {
 
   <div class="footer">
     <div><strong>${this.escapeHtml(SENDER_CONFIG.company)}</strong> • ${this.escapeHtml(SENDER_CONFIG.website)} • ${this.escapeHtml(SENDER_CONFIG.email)}</div>
-    <div>${report.auditId ? `<span style="font-weight: 600; color: #0d9488;">Audit ID: ${this.escapeHtml(report.auditId)}</span> • ` : ''}Prepared for ${this.escapeHtml(cleanBiz)}</div>
+    <div>Prepared for ${this.escapeHtml(cleanBiz)}</div>
   </div>
 
 </body>

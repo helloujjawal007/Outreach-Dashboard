@@ -131,6 +131,49 @@ slotsRouter.post('/terminate', async (req: Request, res: Response) => {
 });
 
 /**
+ * POST /api/slots/queue-list
+ * Adds a list schedule to the Schedule Queue so it auto-starts after the active schedule completes
+ */
+slotsRouter.post('/queue-list', async (req: Request, res: Response) => {
+  try {
+    const { listId, listName, slotCycleMin, slotOffsetMin, globalMinGapSec, scheduledFor } = req.body || {};
+    if (!listId) {
+      return res.status(400).json({ success: false, error: 'listId is required' });
+    }
+    const result = await fiveSlotSenderService.enqueueListSchedule({
+      listId,
+      listName,
+      slotCycleMin,
+      slotOffsetMin,
+      globalMinGapSec,
+      scheduledFor,
+    });
+    res.json({ success: true, ...result });
+  } catch (err: any) {
+    console.error('[slotsRouter.queue-list] Error:', err);
+    res.status(500).json({ success: false, error: err?.message || 'Failed to queue list schedule' });
+  }
+});
+
+/**
+ * DELETE /api/slots/queue/:queueId
+ * Removes a queued list schedule from the Schedule Queue
+ */
+slotsRouter.delete('/queue/:queueId', async (req: Request, res: Response) => {
+  try {
+    const queueId = String(req.params.queueId || '').trim();
+    if (!queueId) {
+      return res.status(400).json({ success: false, error: 'queueId is required' });
+    }
+    const result = await fiveSlotSenderService.removeQueuedListSchedule(queueId);
+    res.json({ success: true, ...result });
+  } catch (err: any) {
+    console.error('[slotsRouter.queue-delete] Error:', err);
+    res.status(500).json({ success: false, error: err?.message || 'Failed to remove queued list schedule' });
+  }
+});
+
+/**
  * POST /api/slots/assign-lead
  * Assign a lead to a sticky round-robin slot and trigger audit
  */
@@ -206,6 +249,24 @@ slotsRouter.get('/history', async (req: Request, res: Response) => {
   } catch (err: any) {
     console.error('[slotsRouter.history] Error:', err);
     res.status(500).json({ success: false, error: err?.message || 'Failed to fetch slot sending history' });
+  }
+});
+
+/**
+ * DELETE /api/slots/history/:listKey
+ * Deletes Slot Sending History & List Breakdown for a completed list (preserving CRM leads)
+ */
+slotsRouter.delete('/history/:listKey', async (req: Request, res: Response) => {
+  try {
+    const listKey = String(req.params.listKey || '').trim();
+    const result = await fiveSlotSenderService.deleteListSendingHistory(listKey);
+    if (!result.success) {
+      return res.status(400).json(result);
+    }
+    res.json(result);
+  } catch (err: any) {
+    console.error('[slotsRouter.delete-history] Error:', err);
+    res.status(500).json({ success: false, error: err?.message || 'Failed to delete list sending history' });
   }
 });
 

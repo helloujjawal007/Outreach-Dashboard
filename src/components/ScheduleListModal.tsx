@@ -47,7 +47,12 @@ export function ScheduleListModal({ open, onClose, store, defaultListId, onSched
   const [stage, setStage] = useState<'auto' | 'initial' | 'followup_1' | 'followup_2' | 'followup_3'>('auto');
   const [customInstructions, setCustomInstructions] = useState<string>('');
   const [slotCycleMinutes, setSlotCycleMinutes] = useState<number>(10);
-  const [replaceOlderSlots, setReplaceOlderSlots] = useState<boolean>(true);
+  const [activeRunningSchedule, setActiveRunningSchedule] = useState<{
+    listName: string;
+    listId?: string;
+    queuedCount: number;
+  } | null>(null);
+  const [scheduleConflictMode, setScheduleConflictMode] = useState<'queue' | 'replace'>('queue');
 
   // Multi-Inbox Rotation State (Email)
   const [_inboxes, setInboxes] = useState<ConnectedInbox[]>([]);
@@ -160,6 +165,25 @@ export function ScheduleListModal({ open, onClose, store, defaultListId, onSched
           setSelectedInboxIds(fallbackInboxes.map((i) => i.id));
         })
         .finally(() => setIsLoadingInboxes(false));
+
+      api.getSlotsStatus()
+        .then((statusRes) => {
+          const hasActive = Boolean(
+            (statusRes.schedulerState === 'active' || statusRes.hasPendingLeads) &&
+            (statusRes.activeList || statusRes.slots?.some((s) => s.waitingCount > 0 || (s.dueFollowupCount ?? 0) > 0))
+          );
+          if (hasActive) {
+            setActiveRunningSchedule({
+              listName: statusRes.activeList?.name || 'Current Active Leads',
+              listId: statusRes.activeList?.id,
+              queuedCount: statusRes.queuedSchedules?.length || 0,
+            });
+            setScheduleConflictMode('queue');
+          } else {
+            setActiveRunningSchedule(null);
+          }
+        })
+        .catch(() => setActiveRunningSchedule(null));
     }
   }, [open, defaultListId, store.lists]);
 
@@ -294,6 +318,39 @@ export function ScheduleListModal({ open, onClose, store, defaultListId, onSched
               ? new Date(scheduledDateTime).toISOString()
               : new Date(Date.now() + cycleMin * 60 * 1000).toISOString());
         const isAllLeads = selectedListId === 'all';
+        const selectedListObj = store.lists.find((l) => l.id === selectedListId);
+
+        if (activeRunningSchedule && scheduleConflictMode === 'queue') {
+          const qRes = await api.queueListSchedule({
+            listId: selectedListId,
+            listName: isAllLeads ? 'All Leads' : selectedListObj?.name,
+            slotCycleMin: cycleMin,
+            slotOffsetMin: offsetMin,
+            globalMinGapSec,
+            scheduledFor: isImmediate ? null : firstSendAnchor,
+          });
+
+          window.dispatchEvent(new CustomEvent('od:slots-updated'));
+          setSubmitFeedback({
+            type: 'success',
+            message: `✓ Added "${qRes.added.listName}" to Schedule Queue (#${qRes.queuedSchedules.length}). It will start automatically once "${activeRunningSchedule.listName}" finishes.`,
+          });
+
+          await store.refreshAll();
+          if (window.location.hash !== '#crm') {
+            window.location.hash = '#crm';
+          }
+          onScheduled?.();
+          if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+          closeTimerRef.current = setTimeout(() => {
+            onClose();
+          }, 600);
+          return;
+        }
+
+        if (activeRunningSchedule && scheduleConflictMode === 'replace') {
+          await api.terminateSlotSchedule({ slotId: 'all', pauseSender: false });
+        }
 
         await api.updateSlotsSettings({
           anchor_timestamp: firstSendAnchor,
@@ -307,7 +364,7 @@ export function ScheduleListModal({ open, onClose, store, defaultListId, onSched
         const distRes = await api.distributeLeadsToSlots({
           listId: isAllLeads ? undefined : selectedListId,
           rebalanceAll: false,
-          replaceExisting: isAllLeads ? true : replaceOlderSlots,
+          replaceExisting: true,
         });
 
         if (isImmediate) {
@@ -772,18 +829,42 @@ export function ScheduleListModal({ open, onClose, store, defaultListId, onSched
                           </div>
                         </div>
 
-                        {selectedListId && selectedListId !== 'all' && (
-                          <label className="flex items-center gap-2 pt-1.5 border-t border-indigo-100/80 text-[11px] text-slate-700 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={replaceOlderSlots}
-                              onChange={(e) => setReplaceOlderSlots(e.target.checked)}
-                              className="rounded text-indigo-600 focus:ring-indigo-500 h-3.5 w-3.5 cursor-pointer"
-                            />
-                            <span>
-                              Remove older list leads from Slots A–E so <strong>only this list</strong> runs in 5-Slot Sender
-                            </span>
-                          </label>
+                        {activeRunningSchedule && (
+                          <div className="pt-2 border-t border-indigo-200/80 space-y-2">
+                            <div className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
+                              Active schedule running: <span className="underline">{activeRunningSchedule.listName}</span> has not finished yet.
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setScheduleConflictMode('queue')}
+                                className={`p-2 rounded-lg border text-left transition-all cursor-pointer ${
+                                  scheduleConflictMode === 'queue'
+                                    ? 'border-indigo-600 bg-indigo-50 text-indigo-900 ring-1 ring-indigo-500'
+                                    : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                                }`}
+                              >
+                                <div className="text-[11px] font-bold">Add to Schedule Queue</div>
+                                <div className="text-[10px] text-slate-500 mt-0.5">
+                                  Runs automatically after current list finishes{activeRunningSchedule.queuedCount > 0 ? ` (${activeRunningSchedule.queuedCount} already queued)` : ''}.
+                                </div>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setScheduleConflictMode('replace')}
+                                className={`p-2 rounded-lg border text-left transition-all cursor-pointer ${
+                                  scheduleConflictMode === 'replace'
+                                    ? 'border-rose-600 bg-rose-50 text-rose-900 ring-1 ring-rose-500'
+                                    : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                                }`}
+                              >
+                                <div className="text-[11px] font-bold">Terminate Older Schedule</div>
+                                <div className="text-[10px] text-slate-500 mt-0.5">
+                                  Stops the current schedule and runs this list instead.
+                                </div>
+                              </button>
+                            </div>
+                          </div>
                         )}
                       </div>
                     );

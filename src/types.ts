@@ -988,6 +988,17 @@ export interface SlotHistoryResponse {
   totalEntries: number;
 }
 
+export interface QueuedListSchedule {
+  id: string;
+  listId: string;
+  listName: string;
+  slotCycleMin: number;
+  slotOffsetMin: number;
+  globalMinGapSec: number;
+  scheduledFor: string | null;
+  queuedAt: string;
+}
+
 export interface SlotsOverviewResponse {
   success: boolean;
   slots: SlotStatus[];
@@ -996,6 +1007,7 @@ export interface SlotsOverviewResponse {
   schedulerState?: 'active' | 'standby' | 'stopped' | 'tripped';
   hasPendingLeads?: boolean;
   activeList?: { id: string; name: string } | null;
+  queuedSchedules?: QueuedListSchedule[];
   circuitBreaker?: {
     tripped: boolean;
     failures: number;

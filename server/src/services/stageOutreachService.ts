@@ -7,7 +7,7 @@ import { whatsappValidator } from './whatsappValidator';
 import { whatsappSessionService } from './whatsappSessionService';
 import { workflowRoutingService } from './workflowRoutingService';
 import { clientAuditService, type ClientAuditReport } from './clientAuditIntelligenceService';
-import { technicalAuditPdfService } from './technicalAuditPdfService';
+import { technicalAuditPdfService, MIN_REAL_PDF_BYTES } from './technicalAuditPdfService';
 import { leadIsolationService } from './leadIsolationService';
 import { suppressionService } from './suppressionService';
 import { sequenceEnrollmentService } from './sequenceEnrollmentService';
@@ -750,6 +750,9 @@ export class StageOutreachService {
             if (stats.size > 2 * 1024 * 1024) {
               skipAutoPdfAttach = true;
               console.warn(`[StageOutreachService] Attachment exceeds max allowed size (2 MB): ${stats.size} bytes`);
+            } else if (stats.size < MIN_REAL_PDF_BYTES) {
+              skipAutoPdfAttach = true;
+              console.warn(`[StageOutreachService] ⚠️ Existing PDF "${lead.audit_pdf_path}" is ${stats.size} bytes (< 10 KB fallback/undersized). Will attempt regeneration and skip attaching if still fallback.`);
             } else {
               const pdfCheck = workflowRoutingService.validateAuditPdf(lead.audit_pdf_path, lead.website);
               if (pdfCheck.isValid) {
@@ -811,14 +814,23 @@ export class StageOutreachService {
               auditedAt: lead.audit_ready_at || new Date().toISOString(),
             };
             const pdfGen = await technicalAuditPdfService.generateAuditPdf(regenReport, lead.business_name);
-            attachments = [{
-              filename: pdfGen.pdfName,
-              path: pdfGen.pdfPath,
-            }];
-            skipAutoPdfAttach = false;
-            lead.audit_pdf_path = pdfGen.pdfPath;
-            lead.audit_pdf_name = pdfGen.pdfName;
-            await query(`UPDATE leads SET audit_pdf_name = $1, audit_pdf_path = $2, updated_at = NOW() WHERE id = $3`, [pdfGen.pdfName, pdfGen.pdfPath, lead.id]);
+            if (pdfGen.isFallback || pdfGen.fileSize < MIN_REAL_PDF_BYTES) {
+              skipAutoPdfAttach = true;
+              attachments = undefined;
+              console.error(
+                `🚨 [ALERT: PDF ATTACHMENT SKIPPED] Refusing to attach ${pdfGen.fileSize} byte fallback/undersized PDF for "${lead.business_name}". Sending without attachment.`
+              );
+              logPipelineError('PDF Attachment Guard', `Skipped fallback/undersized PDF (${pdfGen.fileSize} bytes) for "${lead.business_name}"`);
+            } else {
+              attachments = [{
+                filename: pdfGen.pdfName,
+                path: pdfGen.pdfPath,
+              }];
+              skipAutoPdfAttach = false;
+              lead.audit_pdf_path = pdfGen.pdfPath;
+              lead.audit_pdf_name = pdfGen.pdfName;
+              await query(`UPDATE leads SET audit_pdf_name = $1, audit_pdf_path = $2, updated_at = NOW() WHERE id = $3`, [pdfGen.pdfName, pdfGen.pdfPath, lead.id]);
+            }
           } catch (pdfErr: any) {
             console.warn(`[StageOutreachService] Could not auto-compile PDF for lead ${lead.id}:`, pdfErr?.message);
           }
@@ -998,8 +1010,12 @@ export class StageOutreachService {
         } else {
           // Socket not currently connected: record queued outbound touch with direct launcher URL
           const clickUrl = whatsappValidator.buildWhatsAppUrl(phoneDigits, stageInfo.body);
-          anySuccess = true;
-          channelsDispatched.push('whatsapp');
+          if (!hasEmail || emailResult?.success) {
+            anySuccess = true;
+            channelsDispatched.push('whatsapp');
+          } else {
+            console.warn(`[StageOutreachService] ⚠️ Email failed for lead ${leadId}; queued WhatsApp launcher will NOT mark send as succeeded or advance sequence stage.`);
+          }
           whatsappResult = {
             success: true,
             status: 'queued',

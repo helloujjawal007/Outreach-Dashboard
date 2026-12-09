@@ -1,17 +1,24 @@
 import fs from 'fs';
 import path from 'path';
-import { execSync } from 'child_process';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import type { ClientAuditReport } from './clientAuditIntelligenceService';
 import { SENDER_CONFIG } from '../config/senderConfig';
 import { isValidPdfFile } from '../utils/auditPolicy';
 import { query } from '../config/db';
-import { logPipeline } from '../utils/pipelineLogger';
+import { logPipeline, logPipelineError } from '../utils/pipelineLogger';
+import { resolveChromePath, isHeadlessShellPath } from '../utils/chromeResolver';
+
+const execFileAsync = promisify(execFile);
+
+export const MIN_REAL_PDF_BYTES = 10 * 1024; // 10 KB sanity threshold
 
 export interface GeneratedPdfResult {
   pdfPath: string;
   pdfName: string;
   fileSize: number;
   downloadUrl: string;
+  isFallback?: boolean;
 }
 
 export class TechnicalAuditPdfService {
@@ -27,32 +34,7 @@ export class TechnicalAuditPdfService {
    * Resolves Google Chrome or Chromium executable on the system
    */
   public getChromeExecutable(): string | null {
-    // 1. Explicit environment variable
-    if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) {
-      return process.env.CHROME_PATH;
-    }
-
-    // 2. Standard platform paths
-    const candidates = [
-      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-      '/Applications/Chromium.app/Contents/MacOS/Chromium',
-      '/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary',
-      '/usr/bin/google-chrome',
-      '/usr/bin/google-chrome-stable',
-      '/usr/bin/chromium',
-      '/usr/bin/chromium-browser',
-      '/snap/bin/chromium',
-      path.resolve(process.cwd(), 'chrome-bin', 'chrome'),
-      path.resolve(process.cwd(), 'chrome-bin', 'chrome-headless-shell'),
-    ];
-
-    for (const p of candidates) {
-      if (fs.existsSync(p)) {
-        return p;
-      }
-    }
-
-    return null;
+    return resolveChromePath();
   }
 
   /**
@@ -681,12 +663,25 @@ export class TechnicalAuditPdfService {
 
     if (chromePath) {
       try {
-        const cmd = `"${chromePath}" --headless --disable-gpu --no-pdf-header-footer --print-to-pdf="${targetPdfPath}" "${tempHtmlPath}"`;
-        execSync(cmd, { timeout: 15000, stdio: 'pipe' });
+        const isHeadlessShell = isHeadlessShellPath(chromePath);
+        const args = [
+          isHeadlessShell ? '--headless' : '--headless=new',
+          '--no-sandbox',
+          '--disable-setuid-sandbox',
+          '--disable-dev-shm-usage',
+          '--disable-gpu',
+          '--no-pdf-header-footer',
+          `--print-to-pdf=${targetPdfPath}`,
+          tempHtmlPath,
+        ];
+        await execFileAsync(chromePath, args, { timeout: 15000 });
 
         if (fs.existsSync(targetPdfPath)) {
           const stats = fs.statSync(targetPdfPath);
           console.log(`[TechnicalAuditPdfService] 🌐 Generated PDF via Headless Chrome: ${chromePath} for "${report.domain}" (${stats.size} bytes)`);
+          if (stats.size < MIN_REAL_PDF_BYTES) {
+            console.warn(`[TechnicalAuditPdfService] ⚠️ PDF size sanity check warning: "${pdfName}" is ${stats.size} bytes (< ${MIN_REAL_PDF_BYTES} bytes)`);
+          }
           logPipeline('GENERATED_PDF', `Generated PDF via Chrome: "${pdfName}" for "${businessName || report.domain}" (${stats.size} bytes)`);
           // Cleanup temp html
           try {
@@ -698,17 +693,21 @@ export class TechnicalAuditPdfService {
             pdfName,
             fileSize: stats.size,
             downloadUrl: `/api/audit/download-pdf?file=${encodeURIComponent(pdfName)}`,
+            isFallback: false,
           };
         }
       } catch (chromeErr: any) {
+        const errMsg = chromeErr?.message || 'Unknown Chrome execution error';
         console.error(
-          `🚨 [ALERT: PDF GENERATOR FALLBACK TRIGGERED] Chrome headless rendering failed (${chromeErr?.message}). Falling back to direct %PDF-1.4 stream writer for "${report.domain}".`
+          `🚨 [ALERT: PDF GENERATOR FALLBACK TRIGGERED] Chrome headless rendering failed (${errMsg}). Falling back to direct %PDF-1.4 stream writer for "${report.domain}".`
         );
+        logPipelineError('PDF Generator', `Chrome headless rendering failed for "${report.domain}": ${errMsg}`, chromeErr);
       }
     } else {
       console.error(
         `🚨 [ALERT: PDF GENERATOR FALLBACK TRIGGERED] Chrome headless executable not found in system paths. Falling back to direct %PDF-1.4 stream writer for "${report.domain}".`
       );
+      logPipelineError('PDF Generator', `Chrome headless executable not found for "${report.domain}"`);
     }
 
     // Cleanup temp HTML if still exists
@@ -720,12 +719,16 @@ export class TechnicalAuditPdfService {
     this.writeFallbackPdf(targetPdfPath, report, businessName);
 
     const stats = fs.statSync(targetPdfPath);
+    if (stats.size < MIN_REAL_PDF_BYTES) {
+      console.warn(`[TechnicalAuditPdfService] ⚠️ Fallback PDF "${pdfName}" is ${stats.size} bytes (< 10 KB) — will NOT be attached to outbound prospect emails.`);
+    }
     logPipeline('GENERATED_PDF', `Generated fallback PDF: "${pdfName}" for "${businessName || report.domain}" (${stats.size} bytes)`);
     return {
       pdfPath: targetPdfPath,
       pdfName,
       fileSize: stats.size,
       downloadUrl: `/api/audit/download-pdf?file=${encodeURIComponent(pdfName)}`,
+      isFallback: true,
     };
   }
 
@@ -745,10 +748,18 @@ export class TechnicalAuditPdfService {
     audit_ready_at?: string | null;
   }): Promise<{ pdfPath: string; pdfName: string } | null> {
     if (isValidPdfFile(lead.audit_pdf_path)) {
-      return {
-        pdfPath: lead.audit_pdf_path!,
-        pdfName: lead.audit_pdf_name || path.basename(lead.audit_pdf_path!),
-      };
+      try {
+        const existingSize = fs.statSync(lead.audit_pdf_path!).size;
+        if (existingSize >= MIN_REAL_PDF_BYTES) {
+          return {
+            pdfPath: lead.audit_pdf_path!,
+            pdfName: lead.audit_pdf_name || path.basename(lead.audit_pdf_path!),
+          };
+        }
+        console.warn(`[TechnicalAuditPdfService] Cached PDF for "${lead.business_name}" is under 10 KB (${existingSize} bytes); regenerating...`);
+      } catch {
+        // Fall through to regeneration
+      }
     }
 
     // Extract findings

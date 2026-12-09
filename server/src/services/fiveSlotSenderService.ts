@@ -3091,11 +3091,13 @@ export class FiveSlotSenderService {
                   preferredListId: scopedListId || null,
                 });
               }
-              console.log(`[FiveSlotSenderService] ✅ Slot ${activeSlot} successfully sent to "${candidate.business_name}" [${result.stageLabel}].`);
-              logPipeline(
-                'EMAIL_SENT',
-                `Slot ${activeSlot} finished outreach to "${candidate.business_name}" (${candidate.email || 'no-email'}) [${result.stageLabel}]`
-              );
+              console.log(`[FiveSlotSenderService] ✅ Slot ${activeSlot} successfully sent to "${candidate.business_name}" [${result.stageLabel}] via [${dispatchedChannels.join(', ')}].`);
+              if (dispatchedChannels.includes('email')) {
+                logPipeline(
+                  'EMAIL_SENT',
+                  `Slot ${activeSlot} finished outreach to "${candidate.business_name}" (${candidate.email || 'no-email'}) [${result.stageLabel}]`
+                );
+              }
             } else if (
               result.skipped &&
               (result.stage === 'completed' || /maximum outreach touches|already reached|already replied|opted out/i.test(result.reason || ''))

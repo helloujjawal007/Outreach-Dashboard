@@ -13,6 +13,7 @@ import { emailValidatorService } from './emailValidatorService';
 import { workflowRoutingService } from './workflowRoutingService';
 import { logPipeline } from '../utils/pipelineLogger';
 import { ensurePhoneWithCountryCode } from '../utils/phoneCountryCode';
+import { resolveChromePath } from '../utils/chromeResolver';
 
 export interface ScrapedLeadSocials {
   facebook?: string;
@@ -120,109 +121,7 @@ export class GmbScraperService {
    * Resolves the Google Chrome or Chromium executable path across macOS, Linux (Render/Docker/Ubuntu), and Windows.
    */
   public getChromeExecutable(): string | null {
-    if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) {
-      return process.env.CHROME_PATH;
-    }
-
-    // Check project-local downloaded chrome or puppeteer cache
-    const searchDirs = [
-      path.resolve(process.cwd(), 'chrome-bin'),
-      path.resolve(process.cwd(), '.cache', 'chrome'),
-      path.join(os.homedir(), '.cache', 'puppeteer'),
-      '/opt/render/.cache/puppeteer',
-      '/opt/render/project/src/chrome-bin',
-      '/opt/render/project/src/server/chrome-bin',
-    ];
-
-    // 1. High Priority: Look specifically for chrome-headless-shell (optimized for headless server containers, zero D-Bus overhead)
-    for (const d of searchDirs) {
-      if (fs.existsSync(d)) {
-        try {
-          const findShell = (dir: string, depth = 0): string | null => {
-            if (depth > 6) return null;
-            const entries = fs.readdirSync(dir, { withFileTypes: true });
-            for (const entry of entries) {
-              const full = path.join(dir, entry.name);
-              if (entry.isFile() && entry.name === 'chrome-headless-shell') {
-                return full;
-              }
-              if (entry.isDirectory()) {
-                const sub = findShell(full, depth + 1);
-                if (sub) return sub;
-              }
-            }
-            return null;
-          };
-          const found = findShell(d);
-          if (found) {
-            console.log(`[GmbScraperService] Found preferred chrome-headless-shell at ${found}`);
-            return found;
-          }
-        } catch (_) {}
-      }
-    }
-
-    // 2. Fallback: Search for standard local chrome/chromium binaries
-    for (const d of searchDirs) {
-      if (fs.existsSync(d)) {
-        try {
-          const findBin = (dir: string, depth = 0): string | null => {
-            if (depth > 5) return null;
-            const entries = fs.readdirSync(dir, { withFileTypes: true });
-            for (const entry of entries) {
-              const full = path.join(dir, entry.name);
-              if (entry.isFile() && (entry.name === 'chrome' || entry.name === 'google-chrome' || entry.name === 'chromium')) {
-                return full;
-              }
-              if (entry.isDirectory()) {
-                const sub = findBin(full, depth + 1);
-                if (sub) return sub;
-              }
-            }
-            return null;
-          };
-          const found = findBin(d);
-          if (found) return found;
-        } catch (_) {}
-      }
-    }
-
-    const platform = process.platform;
-    const candidates: string[] = [];
-
-    if (platform === 'darwin') {
-      candidates.push(
-        '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-        '/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary',
-        '/Applications/Chromium.app/Contents/MacOS/Chromium',
-        `${os.homedir()}/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`
-      );
-    } else if (platform === 'linux') {
-      candidates.push(
-        '/usr/bin/google-chrome',
-        '/usr/bin/google-chrome-stable',
-        '/usr/bin/chromium',
-        '/usr/bin/chromium-browser',
-        '/opt/google/chrome/chrome',
-        '/snap/bin/chromium',
-        '/usr/lib/chromium/chromium',
-        '/usr/lib/chromium-browser/chromium-browser'
-      );
-    } else if (platform === 'win32') {
-      candidates.push(
-        'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-        'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-        'C:\\Program Files\\Chromium\\Application\\chrome.exe'
-      );
-    }
-
-    for (const c of candidates) {
-      if (fs.existsSync(c)) {
-        return c;
-      }
-    }
-
-    return null;
+    return resolveChromePath();
   }
 
   /**

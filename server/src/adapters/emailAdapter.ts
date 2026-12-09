@@ -495,9 +495,9 @@ export class EmailAdapter {
 
             if (pdfPath) {
               const check = workflowRoutingService.validateAuditPdf(pdfPath, l.website);
-              const underLimit = check.isValid && check.fileSize <= 2 * 1024 * 1024;
-              if (!underLimit) {
-                console.warn(`[EmailAdapter] Skipping invalid or oversized Audit PDF "${pdfPath}" (${check.reason || `${check.fileSize} bytes > 2 MB`}), re-compiling...`);
+              const validSize = check.isValid && check.fileSize >= 10 * 1024 && check.fileSize <= 2 * 1024 * 1024;
+              if (!validSize) {
+                console.warn(`[EmailAdapter] Skipping invalid, fallback (<10 KB), or oversized Audit PDF "${pdfPath}" (${check.reason || `${check.fileSize} bytes`}), re-compiling...`);
                 pdfPath = '';
               }
             }
@@ -507,17 +507,22 @@ export class EmailAdapter {
               try {
                 console.log(`[EmailAdapter] ⚡ Auto-compiling missing audit PDF report for ${l.business_name}...`);
                 const { clientAuditService } = await import('../services/clientAuditIntelligenceService');
-                const { technicalAuditPdfService } = await import('../services/technicalAuditPdfService');
+                const { technicalAuditPdfService, MIN_REAL_PDF_BYTES } = await import('../services/technicalAuditPdfService');
                 const auditReport = await clientAuditService.auditWebsite(l.website);
                 const pdfGen = await technicalAuditPdfService.generateAuditPdf(auditReport, l.business_name);
-                const regenCheck = workflowRoutingService.validateAuditPdf(pdfGen.pdfPath, l.website);
-                if (regenCheck.isValid && regenCheck.fileSize <= 2 * 1024 * 1024) {
-                  pdfPath = pdfGen.pdfPath;
-                  pdfName = pdfGen.pdfName;
-                  await query(
-                    `UPDATE leads SET audit_score = $1, audit_key_takeaways = $2, audit_pdf_name = $3, audit_pdf_path = $4 WHERE id = $5`,
-                    [auditReport.overallScore, auditReport.auditKeyTakeaways, pdfGen.pdfName, pdfGen.pdfPath, params.leadId]
-                  );
+                if (pdfGen.isFallback || pdfGen.fileSize < MIN_REAL_PDF_BYTES) {
+                  console.error(`🚨 [EmailAdapter] Refusing to attach ${pdfGen.fileSize} byte fallback/undersized PDF for ${l.business_name}. Sending without attachment.`);
+                  logPipelineError('PDF Attachment Guard', `EmailAdapter skipped fallback/undersized PDF (${pdfGen.fileSize} bytes) for "${l.business_name}"`);
+                } else {
+                  const regenCheck = workflowRoutingService.validateAuditPdf(pdfGen.pdfPath, l.website);
+                  if (regenCheck.isValid && regenCheck.fileSize <= 2 * 1024 * 1024) {
+                    pdfPath = pdfGen.pdfPath;
+                    pdfName = pdfGen.pdfName;
+                    await query(
+                      `UPDATE leads SET audit_score = $1, audit_key_takeaways = $2, audit_pdf_name = $3, audit_pdf_path = $4 WHERE id = $5`,
+                      [auditReport.overallScore, auditReport.auditKeyTakeaways, pdfGen.pdfName, pdfGen.pdfPath, params.leadId]
+                    );
+                  }
                 }
               } catch (genErr: any) {
                 console.warn(`[EmailAdapter] Could not auto-compile audit PDF for ${l.business_name}:`, genErr?.message);
@@ -692,6 +697,7 @@ export class EmailAdapter {
             ? {
                 service: 'gmail',
                 auth: { user: env.SMTP_USER, pass: cleanPass },
+                family: 4,
                 connectionTimeout: 20000,
                 greetingTimeout: 15000,
                 socketTimeout: 25000,

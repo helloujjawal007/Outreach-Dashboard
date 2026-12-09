@@ -251,13 +251,14 @@ export class InboxRotationService {
     const cleanPass = inbox.smtp_pass.replace(/\s+/g, '');
 
     const transporter = nodemailer.createTransport(
-      isGmail
+      (isGmail
         ? {
             service: 'gmail',
             auth: {
               user: inbox.smtp_user,
               pass: cleanPass,
             },
+            family: 4,
             connectionTimeout: 20000,
             greetingTimeout: 15000,
             socketTimeout: 25000,
@@ -287,7 +288,7 @@ export class InboxRotationService {
               },
               pool: false,
             };
-          })()
+          })()) as any
     );
 
     this.transporterCache.set(inbox.id, transporter);
@@ -352,13 +353,14 @@ export class InboxRotationService {
     const cleanPass = config.smtp_pass.replace(/\s+/g, '');
 
     const tempTransporter = nodemailer.createTransport(
-      isGmail
+      (isGmail
         ? {
             service: 'gmail',
             auth: {
               user: config.smtp_user,
               pass: cleanPass,
             },
+            family: 4,
           }
         : (() => {
             let host = (config.smtp_host || '').trim();
@@ -374,9 +376,10 @@ export class InboxRotationService {
                 user: config.smtp_user,
                 pass: cleanPass,
               },
+              family: 4,
               connectionTimeout: 10000,
             };
-          })()
+          })()) as any
     );
 
     try {

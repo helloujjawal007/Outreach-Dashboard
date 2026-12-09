@@ -12,3 +12,5 @@ services:
         value: 5001
       - key: ADMIN_PASSWORD
         value: ChangeMeToYourSecurePassword123!
+      - key: NODE_OPTIONS
+        value: --dns-result-order=ipv4first

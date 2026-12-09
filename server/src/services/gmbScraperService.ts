@@ -491,11 +491,11 @@ export class GmbScraperService {
     void (async () => {
       try {
         const START_TIME = Date.now();
-        const defaultBudgetMs = process.env.RENDER ? 210000 : 240000;
+        const defaultBudgetMs = process.env.RENDER ? 300000 : 300000;
         const configuredBudgetMs = parseInt(process.env.SCRAPER_TIMEOUT_MS || String(defaultBudgetMs), 10);
         const totalBudgetMs = Math.max(120000, Number.isFinite(configuredBudgetMs) ? configuredBudgetMs : defaultBudgetMs);
         const HARD_DEADLINE = START_TIME + totalBudgetMs;
-        const CDP_DEADLINE = START_TIME + Math.round(totalBudgetMs * 0.6);
+        const CDP_DEADLINE = START_TIME + Math.round(totalBudgetMs * 0.65);
 
         const { selected, excludedDuplicatesCount } = await this.discoverRawListings(
           params,
@@ -601,8 +601,8 @@ export class GmbScraperService {
     }
 
     const normalizedEffectiveLimit = Math.max(1, limit || effectiveLimit);
-    const candidateMultiplier = params.requireEmail ? 2 : 1;
-    const targetCandidateLimit = Math.min(500, normalizedEffectiveLimit * candidateMultiplier);
+    const candidateMultiplier = params.requireEmail ? 2.5 : 1.1;
+    const targetCandidateLimit = Math.min(750, Math.ceil(normalizedEffectiveLimit * candidateMultiplier));
     const perLocationQuota = leadsPerLocation && leadsPerLocation > 0 ? leadsPerLocation : normalizedEffectiveLimit;
 
     console.log(
@@ -1261,6 +1261,21 @@ export class GmbScraperService {
       });
 
       await send('Network.enable');
+      await send('Network.setBlockedURLs', {
+        urls: [
+          '*.png',
+          '*.jpg',
+          '*.jpeg',
+          '*.gif',
+          '*.webp',
+          '*.woff',
+          '*.woff2',
+          '*.ttf',
+          '*.mp4',
+          '*khms*.googleapis.com*',
+          '*mt*.google.com*',
+        ],
+      }).catch(() => {});
       await send('Page.enable');
 
       for (let taskIdx = 0; taskIdx < tasks.length; taskIdx++) {

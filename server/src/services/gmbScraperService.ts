@@ -447,7 +447,16 @@ export class GmbScraperService {
     excludedDuplicatesCount: number;
   }> {
     const effectiveLimit = Math.max(1, params.limit || 10);
-    if (effectiveLimit <= 50) {
+    const numCats = Array.isArray(params.categories) && params.categories.length > 0
+      ? params.categories.length
+      : (params.category ? params.category.split(',').filter((c) => c.trim()).length : 1);
+    const numLocs = Array.isArray(params.locations) && params.locations.length > 0 ? params.locations.length : 1;
+    const estimatedTasks = Math.max(1, numCats) * Math.max(1, numLocs);
+
+    // Small single/few-task searches (<=50 leads and <=10 query combinations) run synchronously.
+    // Larger searches (e.g. 300 leads or 14 niches x 26 cities) run asynchronously via background jobId
+    // so Render/proxy HTTP timeouts never abort the scrape.
+    if (effectiveLimit <= 50 && estimatedTasks <= 10) {
       const leads = await this.searchGmb(params);
       return {
         leads,
@@ -457,41 +466,13 @@ export class GmbScraperService {
       };
     }
 
-    const START_TIME = Date.now();
-    const defaultBudgetMs = process.env.RENDER ? 78000 : 115000;
-    const configuredBudgetMs = parseInt(process.env.SCRAPER_TIMEOUT_MS || String(defaultBudgetMs), 10);
-    const totalBudgetMs = Math.max(48000, Number.isFinite(configuredBudgetMs) ? configuredBudgetMs : defaultBudgetMs);
-    const HARD_DEADLINE = START_TIME + totalBudgetMs;
-    const CDP_DEADLINE = START_TIME + Math.round(totalBudgetMs * 0.55);
-
-    const { selected, excludedDuplicatesCount } = await this.discoverRawListings(
-      params,
-      effectiveLimit,
-      HARD_DEADLINE,
-      CDP_DEADLINE
-    );
-
-    const FIRST_BATCH_TARGET = 50;
-    console.log(
-      `[GmbScraperService] ⚡ Progressive Phase 1: enriching first ${FIRST_BATCH_TARGET} of ${selected.length} candidates...`
-    );
-    const { enriched: firstBatch, nextIndex } = await this.enrichCandidatesBatch(
-      selected,
-      params,
-      FIRST_BATCH_TARGET,
-      HARD_DEADLINE
-    );
-
-    const remainingCandidates = selected.slice(nextIndex);
-    const remainingTarget = Math.max(0, effectiveLimit - firstBatch.length);
-
-    if (remainingCandidates.length === 0 || remainingTarget === 0) {
-      return {
-        leads: firstBatch,
-        backgroundPending: false,
-        totalTarget: effectiveLimit,
-        excludedDuplicatesCount,
-      };
+    // Pre-flight check before spawning background job so missing Chrome fails fast
+    const chromeBin = await this.ensureChromeInstalled();
+    if (!chromeBin) {
+      throw new Error(
+        `Headless Chrome/Chromium is not installed on this server (${process.platform}). ` +
+        `To enable lead scraping on Render, set Build Command to: 'npm run render:build' (or deploy via Docker).`
+      );
     }
 
     const jobId = randomUUID();
@@ -499,22 +480,45 @@ export class GmbScraperService {
       jobId,
       status: 'running',
       totalTarget: effectiveLimit,
-      leads: [...firstBatch],
-      excludedDuplicatesCount,
+      leads: [],
+      excludedDuplicatesCount: 0,
       updatedAt: Date.now(),
     };
     this.pruneScrapeJobs();
     this.scrapeJobs.set(jobId, job);
 
-    // Phase 2: enrich remaining leads in the background without blocking the HTTP response
+    // Run discovery + progressive enrichment in background without blocking the HTTP response
     void (async () => {
       try {
-        const bgDeadline = Date.now() + 180000;
-        await this.enrichCandidatesBatch(
-          remainingCandidates,
+        const START_TIME = Date.now();
+        const defaultBudgetMs = process.env.RENDER ? 210000 : 240000;
+        const configuredBudgetMs = parseInt(process.env.SCRAPER_TIMEOUT_MS || String(defaultBudgetMs), 10);
+        const totalBudgetMs = Math.max(120000, Number.isFinite(configuredBudgetMs) ? configuredBudgetMs : defaultBudgetMs);
+        const HARD_DEADLINE = START_TIME + totalBudgetMs;
+        const CDP_DEADLINE = START_TIME + Math.round(totalBudgetMs * 0.6);
+
+        const { selected, excludedDuplicatesCount } = await this.discoverRawListings(
           params,
-          remainingTarget,
-          bgDeadline,
+          effectiveLimit,
+          HARD_DEADLINE,
+          CDP_DEADLINE
+        );
+
+        job.excludedDuplicatesCount = excludedDuplicatesCount;
+        job.updatedAt = Date.now();
+
+        if (selected.length === 0) {
+          job.status = 'completed';
+          job.updatedAt = Date.now();
+          console.log(`[GmbScraperService] Background scrape job ${jobId} completed with 0 matching listings.`);
+          return;
+        }
+
+        await this.enrichCandidatesBatch(
+          selected,
+          params,
+          effectiveLimit,
+          HARD_DEADLINE,
           (chunkLeads) => {
             if (chunkLeads.length > 0) {
               const seen = new Set(job.leads.map((l) => `${l.businessName.toLowerCase()}|${(l.phone || '').trim()}`));
@@ -529,25 +533,26 @@ export class GmbScraperService {
             }
           }
         );
+
         job.status = 'completed';
         job.updatedAt = Date.now();
         console.log(
-          `[GmbScraperService] ✅ Progressive Phase 2 completed (job=${jobId}): ${job.leads.length}/${effectiveLimit} leads ready.`
+          `[GmbScraperService] ✅ Background scrape job ${jobId} completed: ${job.leads.length}/${effectiveLimit} leads ready.`
         );
       } catch (err: any) {
         job.status = 'failed';
-        job.error = err?.message || 'Background enrichment failed';
+        job.error = err?.message || 'Background scraping failed';
         job.updatedAt = Date.now();
         console.warn(`[GmbScraperService] Background scrape job ${jobId} error:`, job.error);
       }
     })();
 
     return {
-      leads: firstBatch,
+      leads: [],
       jobId,
       backgroundPending: true,
       totalTarget: effectiveLimit,
-      excludedDuplicatesCount,
+      excludedDuplicatesCount: 0,
     };
   }
 
@@ -649,12 +654,12 @@ export class GmbScraperService {
       }
     }
 
-    // Build batch tasks for a single persistent headless Chrome session
+    // Build batch tasks interleaved round-robin across cities & categories so every city gets covered early
     const primaryTasks: Array<{ queryStr: string; category: string; locationKey: string; targetCountry?: string; limit: number }> = [];
     const cdpFetchLimit = Math.min(500, Math.max(perLocationQuota, effectiveLimit) + 20);
-    for (const locQuery of locationQueries) {
-      for (const cat of targetCategories) {
-        const cleanCat = cat.trim();
+    for (const cat of targetCategories) {
+      const cleanCat = cat.trim();
+      for (const locQuery of locationQueries) {
         primaryTasks.push({
           queryStr: `${cleanCat} in ${locQuery}`,
           category: cleanCat,
@@ -735,7 +740,8 @@ export class GmbScraperService {
       );
 
       for (const item of batchOutputs) {
-        addResults([item], locationQueries.length === 1 ? locationQueries[0] : (item.address || locationQueries[0] || ''));
+        const locKey = (item as any)._locationKey || (locationQueries.length === 1 ? locationQueries[0] : (item.address || locationQueries[0] || ''));
+        addResults([item], locKey);
       }
     } catch (err: any) {
       lastCdpError = err?.message || 'CDP batch error';
@@ -1457,6 +1463,9 @@ export class GmbScraperService {
             if (normName) seenCdpNames.add(normName);
             if (pLast10) seenCdpPhones.add(pLast10);
             if (host && host.length > 3) seenCdpDomains.add(host);
+            if (task.locationKey) {
+              (item as any)._locationKey = task.locationKey;
+            }
             allResults.push(item);
             netNewCount++;
           }

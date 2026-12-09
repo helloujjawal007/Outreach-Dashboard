@@ -626,11 +626,20 @@ export function LeadScraperPage({ store, onNavigate }: Props) {
                 return jobLeads;
               });
 
+              if (jobRes.job.excludedDuplicatesCount) {
+                setExcludedDbDuplicates(jobRes.job.excludedDuplicatesCount);
+              }
+
               if (jobRes.job.status === 'completed' || jobRes.job.status === 'failed') {
                 setBgJobStatus(jobRes.job.status);
                 if (bgPollRef.current) {
                   clearInterval(bgPollRef.current);
                   bgPollRef.current = null;
+                }
+                if (jobRes.job.status === 'failed') {
+                  setError(jobRes.job.error || 'Background scraping failed');
+                } else if (jobLeads.length === 0) {
+                  setError('No listings found matching this criteria. Try broadening your location or category.');
                 }
               }
             } catch {
@@ -1673,20 +1682,24 @@ export function LeadScraperPage({ store, onNavigate }: Props) {
         )}
       </div>
 
+      {/* Background Scrape Progress Banner (shown even before first leads arrive) */}
+      {bgJobStatus === 'running' && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 bg-indigo-50 border border-indigo-200 rounded-xl text-indigo-900 text-xs font-semibold shadow-2xs">
+          <div className="flex items-center gap-2">
+            <Loader2 size={15} className="animate-spin text-indigo-600 shrink-0" />
+            <span>
+              {scrapedLeads.length > 0
+                ? `Streaming verified leads in background (${scrapedLeads.length} / ${bgTarget} loaded)...`
+                : `Searching Google Maps & crawling business websites in background (target: ${bgTarget} leads)...`}
+            </span>
+          </div>
+          <span className="text-[11px] font-bold text-indigo-700">Live Streaming</span>
+        </div>
+      )}
+
       {/* Scraped Results Section */}
       {scrapedLeads.length > 0 && (
         <div className="space-y-4">
-          {bgJobStatus === 'running' && (
-            <div className="flex items-center justify-between gap-3 px-4 py-2.5 bg-indigo-50 border border-indigo-200 rounded-xl text-indigo-900 text-xs font-semibold shadow-2xs">
-              <div className="flex items-center gap-2">
-                <Loader2 size={15} className="animate-spin text-indigo-600 shrink-0" />
-                <span>
-                  First {Math.min(50, scrapedLeads.length)} leads ready! Fetching remaining leads in background ({scrapedLeads.length} / {bgTarget} loaded)...
-                </span>
-              </div>
-              <span className="text-[11px] font-bold text-indigo-700">Live Streaming</span>
-            </div>
-          )}
           {/* CRM Database Deduplication Status Banner */}
           <div className="flex items-center justify-between gap-3 px-4 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-900 text-xs font-semibold shadow-2xs">
             <div className="flex items-center gap-2">

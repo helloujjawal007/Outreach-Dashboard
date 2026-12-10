@@ -812,7 +812,7 @@ export const api = {
       };
     }>(`/leads/${leadId}/scrape-location`, {
       method: 'POST',
-      timeoutMs: 60000,
+      timeoutMs: 600000,
     });
     return {
       success: data.success,
@@ -1820,7 +1820,7 @@ export const api = {
     return request('/scraper/search', {
       method: 'POST',
       body: JSON.stringify(params),
-      timeoutMs: 180000,
+      timeoutMs: 600000,
     });
   },
 
@@ -1842,7 +1842,7 @@ export const api = {
     return request('/scraper/import', {
       method: 'POST',
       body: JSON.stringify(params),
-      timeoutMs: 60000,
+      timeoutMs: 600000,
     });
   },
 

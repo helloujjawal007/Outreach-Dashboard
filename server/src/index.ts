@@ -456,6 +456,7 @@ async function startServer() {
     console.log(`🚀 Express Backend running on http://localhost:${env.PORT}`);
     console.log(`📡 API Endpoints available at http://localhost:${env.PORT}/api`);
   });
+  server.requestTimeout = 600000; // 600 seconds for large batch imports/scrapes
 
   server.on('error', (err: NodeJS.ErrnoException) => {
     if (err.code === 'EADDRINUSE') {

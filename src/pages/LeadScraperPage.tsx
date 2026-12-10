@@ -50,7 +50,7 @@ export function LeadScraperPage({ store, onNavigate }: Props) {
   // Search Form State
   const [selectedCategories, setSelectedCategories] = useState<string[]>(['Dentist']);
   const [customCategoryInput, setCustomCategoryInput] = useState<string>('');
-  const [continent, setContinent] = useState<string>('north_america');
+  const [continent, setContinent] = useState<string>('usa');
   const [country, setCountry] = useState<string>('USA');
   const [state, setState] = useState<string>('Texas');
   const [city, setCity] = useState<string>('Austin');

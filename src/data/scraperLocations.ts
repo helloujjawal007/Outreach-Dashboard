@@ -21,12 +21,12 @@ export interface ContinentConfig {
 }
 
 export const CONTINENTS: ContinentConfig[] = [
-  { id: 'north_america', name: 'North America', flag: '🌎', defaultCountry: 'USA' },
+  { id: 'usa', name: 'USA', flag: '🇺🇸', defaultCountry: 'USA' },
+  { id: 'americas', name: 'Americas (Canada & LatAm)', flag: '🌎', defaultCountry: 'Canada' },
   { id: 'europe', name: 'Europe', flag: '🌍', defaultCountry: 'United Kingdom' },
   { id: 'asia', name: 'Asia', flag: '🌏', defaultCountry: 'India' },
   { id: 'middle_east', name: 'Middle East', flag: '🕌', defaultCountry: 'United Arab Emirates' },
   { id: 'oceania', name: 'Oceania / Australia', flag: '🦘', defaultCountry: 'Australia' },
-  { id: 'south_america', name: 'South America', flag: '🌎', defaultCountry: 'Brazil' },
   { id: 'africa', name: 'Africa', flag: '🌍', defaultCountry: 'South Africa' },
   { id: 'custom', name: 'Custom / Worldwide', flag: '🌐', defaultCountry: 'custom' },
 ];
@@ -62,15 +62,30 @@ export const POPULAR_CATEGORIES = [
   'Moving Company',
   'Pool Service & Repair',
   'Pet Grooming & Boarding',
+  'Cosmetic Dentist',
+  'Personal Injury Lawyer',
+  'Family Law Attorney',
+  'Immigration Lawyer',
+  'Property Management',
+  'Home Remodeling',
+  'Window & Door Installation',
+  'Carpet & Upholstery Cleaning',
+  'Pressure Washing',
+  'Tree Service',
+  'Junk Removal',
+  'Locksmith',
+  'Auto Detailing',
+  'Towing Service',
+  'Wedding & Event Venue',
 ];
 
 export const COUNTRIES: CountryConfig[] = [
-  // ================= NORTH AMERICA =================
+  // ================= USA =================
   {
     code: 'USA',
     name: 'United States',
     flag: '🇺🇸',
-    continent: 'north_america',
+    continent: 'usa',
     defaultState: 'Texas',
     states: [
       {
@@ -444,7 +459,7 @@ export const COUNTRIES: CountryConfig[] = [
     code: 'Canada',
     name: 'Canada',
     flag: '🇨🇦',
-    continent: 'north_america',
+    continent: 'americas',
     defaultState: 'Ontario',
     states: [
       {
@@ -513,7 +528,7 @@ export const COUNTRIES: CountryConfig[] = [
     code: 'Mexico',
     name: 'Mexico',
     flag: '🇲🇽',
-    continent: 'north_america',
+    continent: 'americas',
     defaultState: 'Mexico City',
     states: [
       {
@@ -1126,7 +1141,7 @@ export const COUNTRIES: CountryConfig[] = [
     code: 'Costa Rica',
     name: 'Costa Rica',
     flag: '🇨🇷',
-    continent: 'north_america',
+    continent: 'americas',
     defaultState: 'San José',
     states: [
       { name: 'San José', defaultCity: 'San José', cities: ['San José', 'Escazú', 'Santa Ana', 'Desamparados', 'Curridabat'] },
@@ -1138,7 +1153,7 @@ export const COUNTRIES: CountryConfig[] = [
     code: 'Panama',
     name: 'Panama',
     flag: '🇵🇦',
-    continent: 'north_america',
+    continent: 'americas',
     defaultState: 'Panamá',
     states: [
       { name: 'Panamá', defaultCity: 'Panama City', cities: ['Panama City', 'San Miguelito', 'Tocumen', 'Arraiján'] },
@@ -1261,7 +1276,7 @@ export const COUNTRIES: CountryConfig[] = [
     code: 'Brazil',
     name: 'Brazil',
     flag: '🇧🇷',
-    continent: 'south_america',
+    continent: 'americas',
     defaultState: 'São Paulo',
     states: [
       { name: 'São Paulo', defaultCity: 'São Paulo', cities: ['São Paulo', 'Campinas', 'Guarulhos', 'Santos', 'São Bernardo do Campo', 'Ribeirão Preto'] },
@@ -1274,7 +1289,7 @@ export const COUNTRIES: CountryConfig[] = [
     code: 'Argentina',
     name: 'Argentina',
     flag: '🇦🇷',
-    continent: 'south_america',
+    continent: 'americas',
     defaultState: 'Buenos Aires',
     states: [
       { name: 'Buenos Aires', defaultCity: 'Buenos Aires', cities: ['Buenos Aires', 'La Plata', 'Mar del Plata', 'Vicente López', 'San Isidro'] },
@@ -1286,7 +1301,7 @@ export const COUNTRIES: CountryConfig[] = [
     code: 'Colombia',
     name: 'Colombia',
     flag: '🇨🇴',
-    continent: 'south_america',
+    continent: 'americas',
     defaultState: 'Bogotá',
     states: [
       { name: 'Bogotá', defaultCity: 'Bogotá', cities: ['Bogotá', 'Chía', 'Soacha'] },
@@ -1298,7 +1313,7 @@ export const COUNTRIES: CountryConfig[] = [
     code: 'Chile',
     name: 'Chile',
     flag: '🇨🇱',
-    continent: 'south_america',
+    continent: 'americas',
     defaultState: 'Santiago Metropolitan',
     states: [
       { name: 'Santiago Metropolitan', defaultCity: 'Santiago', cities: ['Santiago', 'Providencia', 'Las Condes', 'Vitacura', 'Ñuñoa'] },
@@ -1350,6 +1365,194 @@ export const COUNTRIES: CountryConfig[] = [
     states: [
       { name: 'Cairo', defaultCity: 'Cairo', cities: ['Cairo', 'New Cairo', 'Maadi', 'Zamalek', 'Heliopolis', 'Giza'] },
       { name: 'Alexandria', defaultCity: 'Alexandria', cities: ['Alexandria'] },
+    ],
+  },
+  {
+    code: 'Morocco',
+    name: 'Morocco',
+    flag: '🇲🇦',
+    continent: 'africa',
+    defaultState: 'Casablanca-Settat',
+    states: [
+      { name: 'Casablanca-Settat', defaultCity: 'Casablanca', cities: ['Casablanca', 'Mohammedia', 'El Jadida'] },
+      { name: 'Rabat-Salé-Kénitra', defaultCity: 'Rabat', cities: ['Rabat', 'Salé', 'Kénitra'] },
+      { name: 'Marrakesh-Safi', defaultCity: 'Marrakesh', cities: ['Marrakesh', 'Safi', 'Essaouira'] },
+    ],
+  },
+  {
+    code: 'Ghana',
+    name: 'Ghana',
+    flag: '🇬🇭',
+    continent: 'africa',
+    defaultState: 'Greater Accra',
+    states: [
+      { name: 'Greater Accra', defaultCity: 'Accra', cities: ['Accra', 'Tema', 'East Legon'] },
+      { name: 'Ashanti', defaultCity: 'Kumasi', cities: ['Kumasi', 'Obuasi'] },
+    ],
+  },
+
+  // ================= MORE AMERICAS =================
+  {
+    code: 'Peru',
+    name: 'Peru',
+    flag: '🇵🇪',
+    continent: 'americas',
+    defaultState: 'Lima',
+    states: [
+      { name: 'Lima', defaultCity: 'Lima', cities: ['Lima', 'Miraflores', 'San Isidro', 'Surco', 'Callao'] },
+      { name: 'Arequipa', defaultCity: 'Arequipa', cities: ['Arequipa'] },
+    ],
+  },
+  {
+    code: 'Ecuador',
+    name: 'Ecuador',
+    flag: '🇪🇨',
+    continent: 'americas',
+    defaultState: 'Pichincha',
+    states: [
+      { name: 'Pichincha', defaultCity: 'Quito', cities: ['Quito', 'Cumbayá', 'Sangolquí'] },
+      { name: 'Guayas', defaultCity: 'Guayaquil', cities: ['Guayaquil', 'Samborondón'] },
+    ],
+  },
+  {
+    code: 'Dominican Republic',
+    name: 'Dominican Republic',
+    flag: '🇩🇴',
+    continent: 'americas',
+    defaultState: 'Distrito Nacional',
+    states: [
+      { name: 'Distrito Nacional', defaultCity: 'Santo Domingo', cities: ['Santo Domingo', 'Santiago', 'Punta Cana', 'La Romana'] },
+    ],
+  },
+
+  // ================= MORE EUROPE =================
+  {
+    code: 'Norway',
+    name: 'Norway',
+    flag: '🇳🇴',
+    continent: 'europe',
+    defaultState: 'Oslo',
+    states: [
+      { name: 'Oslo', defaultCity: 'Oslo', cities: ['Oslo', 'Bærum', 'Asker'] },
+      { name: 'Vestland', defaultCity: 'Bergen', cities: ['Bergen', 'Stavanger', 'Trondheim'] },
+    ],
+  },
+  {
+    code: 'Denmark',
+    name: 'Denmark',
+    flag: '🇩🇰',
+    continent: 'europe',
+    defaultState: 'Capital Region',
+    states: [
+      { name: 'Capital Region', defaultCity: 'Copenhagen', cities: ['Copenhagen', 'Frederiksberg', 'Aarhus', 'Odense', 'Aalborg'] },
+    ],
+  },
+  {
+    code: 'Finland',
+    name: 'Finland',
+    flag: '🇫🇮',
+    continent: 'europe',
+    defaultState: 'Uusimaa',
+    states: [
+      { name: 'Uusimaa', defaultCity: 'Helsinki', cities: ['Helsinki', 'Espoo', 'Vantaa', 'Tampere', 'Turku', 'Oulu'] },
+    ],
+  },
+  {
+    code: 'Greece',
+    name: 'Greece',
+    flag: '🇬🇷',
+    continent: 'europe',
+    defaultState: 'Attica',
+    states: [
+      { name: 'Attica', defaultCity: 'Athens', cities: ['Athens', 'Piraeus', 'Glyfada', 'Marousi'] },
+      { name: 'Central Macedonia', defaultCity: 'Thessaloniki', cities: ['Thessaloniki', 'Heraklion'] },
+    ],
+  },
+  {
+    code: 'Czech Republic',
+    name: 'Czech Republic',
+    flag: '🇨🇿',
+    continent: 'europe',
+    defaultState: 'Prague',
+    states: [
+      { name: 'Prague', defaultCity: 'Prague', cities: ['Prague', 'Brno', 'Ostrava', 'Plzeň'] },
+    ],
+  },
+
+  // ================= MORE ASIA =================
+  {
+    code: 'Indonesia',
+    name: 'Indonesia',
+    flag: '🇮🇩',
+    continent: 'asia',
+    defaultState: 'Jakarta',
+    states: [
+      { name: 'Jakarta', defaultCity: 'Jakarta', cities: ['Jakarta', 'South Jakarta', 'Central Jakarta', 'Tangerang', 'Bekasi'] },
+      { name: 'Bali', defaultCity: 'Denpasar', cities: ['Denpasar', 'Seminyak', 'Ubud', 'Canggu'] },
+      { name: 'East Java', defaultCity: 'Surabaya', cities: ['Surabaya', 'Bandung', 'Medan'] },
+    ],
+  },
+  {
+    code: 'Thailand',
+    name: 'Thailand',
+    flag: '🇹🇭',
+    continent: 'asia',
+    defaultState: 'Bangkok',
+    states: [
+      { name: 'Bangkok', defaultCity: 'Bangkok', cities: ['Bangkok', 'Sukhumvit', 'Silom', 'Nonthaburi'] },
+      { name: 'Phuket', defaultCity: 'Phuket', cities: ['Phuket', 'Chiang Mai', 'Pattaya'] },
+    ],
+  },
+  {
+    code: 'Vietnam',
+    name: 'Vietnam',
+    flag: '🇻🇳',
+    continent: 'asia',
+    defaultState: 'Ho Chi Minh City',
+    states: [
+      { name: 'Ho Chi Minh City', defaultCity: 'Ho Chi Minh City', cities: ['Ho Chi Minh City', 'Hanoi', 'Da Nang'] },
+    ],
+  },
+  {
+    code: 'Taiwan',
+    name: 'Taiwan',
+    flag: '🇹🇼',
+    continent: 'asia',
+    defaultState: 'Taipei',
+    states: [
+      { name: 'Taipei', defaultCity: 'Taipei', cities: ['Taipei', 'New Taipei', 'Taichung', 'Kaohsiung', 'Hsinchu'] },
+    ],
+  },
+
+  // ================= MORE MIDDLE EAST =================
+  {
+    code: 'Bahrain',
+    name: 'Bahrain',
+    flag: '🇧🇭',
+    continent: 'middle_east',
+    defaultState: 'Capital Governorate',
+    states: [
+      { name: 'Capital Governorate', defaultCity: 'Manama', cities: ['Manama', 'Riffa', 'Muharraq'] },
+    ],
+  },
+  {
+    code: 'Oman',
+    name: 'Oman',
+    flag: '🇴🇲',
+    continent: 'middle_east',
+    defaultState: 'Muscat',
+    states: [
+      { name: 'Muscat', defaultCity: 'Muscat', cities: ['Muscat', 'Seeb', 'Salalah', 'Sohar'] },
+    ],
+  },
+  {
+    code: 'Israel',
+    name: 'Israel',
+    flag: '🇮🇱',
+    continent: 'middle_east',
+    defaultState: 'Tel Aviv',
+    states: [
+      { name: 'Tel Aviv', defaultCity: 'Tel Aviv', cities: ['Tel Aviv', 'Herzliya', 'Ramat Gan', 'Jerusalem', 'Haifa'] },
     ],
   },
 ];

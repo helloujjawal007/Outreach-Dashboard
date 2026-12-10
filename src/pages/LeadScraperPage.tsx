@@ -173,6 +173,8 @@ export function LeadScraperPage({ store, onNavigate }: Props) {
   const [filterType, setFilterType] = useState<
     'all' | 'with_email' | 'with_socials' | 'with_phone' | 'with_website' | 'without_website'
   >('all');
+  const [resultsPage, setResultsPage] = useState<number>(1);
+  const RESULTS_PAGE_SIZE = 100;
   const [targetListId, setTargetListId] = useState<string>('none');
   const [batchName, setBatchName] = useState<string>('');
   const [isImporting, setIsImporting] = useState(false);
@@ -587,6 +589,7 @@ export function LeadScraperPage({ store, onNavigate }: Props) {
     }
     setBgJobStatus('idle');
     setBgTarget(0);
+    setResultsPage(1);
     setError(null);
     setIsScraping(true);
     setImportSuccess(null);
@@ -739,6 +742,13 @@ export function LeadScraperPage({ store, onNavigate }: Props) {
       return true;
     });
   }, [scrapedLeads, filterType]);
+
+  const totalResultsPages = Math.max(1, Math.ceil(filteredLeads.length / RESULTS_PAGE_SIZE));
+  const currentResultsPage = Math.min(resultsPage, totalResultsPages);
+  const paginatedLeads = useMemo(() => {
+    const start = (currentResultsPage - 1) * RESULTS_PAGE_SIZE;
+    return filteredLeads.slice(start, start + RESULTS_PAGE_SIZE);
+  }, [filteredLeads, currentResultsPage]);
 
   // Lead Selection Handlers
   const toggleSelectLead = (index: number) => {
@@ -1994,7 +2004,7 @@ export function LeadScraperPage({ store, onNavigate }: Props) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredLeads.map((lead, idx) => {
+                  {paginatedLeads.map((lead, idx) => {
                     const originalIndex = scrapedLeads.indexOf(lead);
                     const isSelected = selectedIndices.has(originalIndex);
 
@@ -2200,6 +2210,61 @@ export function LeadScraperPage({ store, onNavigate }: Props) {
                 </tbody>
               </table>
             </div>
+
+            {/* Batch-wise (100 per page) Pagination Bar */}
+            {filteredLeads.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/80 px-4 py-3 text-xs">
+                <div className="font-semibold text-slate-600">
+                  Showing{' '}
+                  <span className="font-bold text-slate-900">
+                    {(currentResultsPage - 1) * RESULTS_PAGE_SIZE + 1}–{Math.min(currentResultsPage * RESULTS_PAGE_SIZE, filteredLeads.length)}
+                  </span>{' '}
+                  of <span className="font-bold text-slate-900">{filteredLeads.length}</span> leads
+                  <span className="ml-2 text-slate-400">• Batch {currentResultsPage} of {totalResultsPages} (100/page)</span>
+                </div>
+
+                {totalResultsPages > 1 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setResultsPage((p) => Math.max(1, p - 1))}
+                      disabled={currentResultsPage <= 1}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+                    >
+                      Prev
+                    </button>
+                    {Array.from({ length: totalResultsPages }, (_, i) => i + 1).map((pageNum) => {
+                      const rangeStart = (pageNum - 1) * RESULTS_PAGE_SIZE + 1;
+                      const rangeEnd = Math.min(pageNum * RESULTS_PAGE_SIZE, filteredLeads.length);
+                      const active = pageNum === currentResultsPage;
+                      return (
+                        <button
+                          key={pageNum}
+                          type="button"
+                          onClick={() => setResultsPage(pageNum)}
+                          className={`rounded-lg border px-2.5 py-1.5 font-bold transition cursor-pointer ${
+                            active
+                              ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                          }`}
+                          title={`Batch ${pageNum}: leads ${rangeStart}–${rangeEnd}`}
+                        >
+                          Batch {pageNum} ({rangeStart}–{rangeEnd})
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => setResultsPage((p) => Math.min(totalResultsPages, p + 1))}
+                      disabled={currentResultsPage >= totalResultsPages}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+                    >
+                      Next
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

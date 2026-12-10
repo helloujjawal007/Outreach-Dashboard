@@ -46,6 +46,22 @@ export const POPULAR_CATEGORIES = [
   'Solar Energy',
   'Hair Salon & Spa',
   'Veterinarian',
+  'Electrician',
+  'Landscaping & Lawn Care',
+  'Pest Control',
+  'General Contractor',
+  'Painting Contractor',
+  'Med Spa & Aesthetics',
+  'Optometrist',
+  'Orthodontist',
+  'Physical Therapy',
+  'Insurance Agency',
+  'Mortgage Broker',
+  'IT Support & MSP',
+  'Commercial Cleaning',
+  'Moving Company',
+  'Pool Service & Repair',
+  'Pet Grooming & Boarding',
 ];
 
 export const COUNTRIES: CountryConfig[] = [
@@ -63,7 +79,9 @@ export const COUNTRIES: CountryConfig[] = [
         cities: [
           'Austin', 'Dallas', 'Houston', 'San Antonio', 'Fort Worth', 'El Paso', 'Arlington', 'Plano',
           'Corpus Christi', 'Lubbock', 'Laredo', 'Irving', 'Garland', 'Frisco', 'McKinney', 'Amarillo',
-          'Grand Prairie', 'Brownsville', 'Killeen', 'Pasadena', 'Mesquite', 'McAllen', 'Denton', 'Waco', 'Midland', 'Carrollton'
+          'Grand Prairie', 'Brownsville', 'Killeen', 'Pasadena', 'Mesquite', 'McAllen', 'Denton', 'Waco',
+          'Midland', 'Carrollton', 'Round Rock', 'Richardson', 'Odessa', 'Pearland', 'Sugar Land',
+          'College Station', 'Tyler', 'League City', 'Allen', 'Lewisville'
         ],
       },
       {
@@ -81,7 +99,8 @@ export const COUNTRIES: CountryConfig[] = [
         cities: [
           'Miami', 'Orlando', 'Tampa', 'Jacksonville', 'Fort Lauderdale', 'St. Petersburg', 'Tallahassee', 'Sarasota',
           'Cape Coral', 'Pembroke Pines', 'Hollywood', 'Gainesville', 'Clearwater', 'Coral Springs', 'Palm Bay', 'Pompano Beach',
-          'West Palm Beach', 'Lakeland', 'Boca Raton', 'Delray Beach', 'Daytona Beach', 'Fort Myers', 'Bradenton'
+          'West Palm Beach', 'Lakeland', 'Boca Raton', 'Delray Beach', 'Daytona Beach', 'Fort Myers', 'Bradenton',
+          'Naples', 'Pensacola', 'Kissimmee', 'Ocala', 'Port St. Lucie', 'Doral', 'Coral Gables'
         ],
       },
       {
@@ -338,6 +357,86 @@ export const COUNTRIES: CountryConfig[] = [
         cities: [
           'Honolulu', 'Hilo', 'Kailua', 'Kapolei', 'Kaneohe', 'Waipahu', 'Pearl City', 'Kahului', 'Kihei', 'Lihue', 'Lahaina'
         ],
+      },
+      {
+        name: 'District of Columbia',
+        defaultCity: 'Washington',
+        cities: ['Washington', 'Georgetown', 'Capitol Hill', 'Dupont Circle', 'Adams Morgan', 'Navy Yard'],
+      },
+      {
+        name: 'Mississippi',
+        defaultCity: 'Jackson',
+        cities: ['Jackson', 'Gulfport', 'Southaven', 'Biloxi', 'Hattiesburg', 'Olive Branch', 'Tupelo', 'Meridian', 'Madison', 'Oxford'],
+      },
+      {
+        name: 'Nebraska',
+        defaultCity: 'Omaha',
+        cities: ['Omaha', 'Lincoln', 'Bellevue', 'Grand Island', 'Kearney', 'Fremont', 'Hastings', 'Norfolk', 'Papillion'],
+      },
+      {
+        name: 'New Mexico',
+        defaultCity: 'Albuquerque',
+        cities: ['Albuquerque', 'Las Cruces', 'Rio Rancho', 'Santa Fe', 'Roswell', 'Farmington', 'Clovis', 'Hobbs', 'Alamogordo'],
+      },
+      {
+        name: 'Idaho',
+        defaultCity: 'Boise',
+        cities: ['Boise', 'Meridian', 'Nampa', 'Idaho Falls', 'Caldwell', 'Pocatello', 'Coeur d\'Alene', 'Twin Falls', 'Post Falls'],
+      },
+      {
+        name: 'West Virginia',
+        defaultCity: 'Charleston',
+        cities: ['Charleston', 'Huntington', 'Morgantown', 'Parkersburg', 'Wheeling', 'Martinsburg', 'Fairmont', 'Beckley'],
+      },
+      {
+        name: 'New Hampshire',
+        defaultCity: 'Manchester',
+        cities: ['Manchester', 'Nashua', 'Concord', 'Derry', 'Dover', 'Rochester', 'Salem', 'Merrimack', 'Portsmouth'],
+      },
+      {
+        name: 'Maine',
+        defaultCity: 'Portland',
+        cities: ['Portland', 'Lewiston', 'Bangor', 'South Portland', 'Auburn', 'Biddeford', 'Scarborough', 'Augusta'],
+      },
+      {
+        name: 'Montana',
+        defaultCity: 'Billings',
+        cities: ['Billings', 'Missoula', 'Great Falls', 'Bozeman', 'Butte', 'Helena', 'Kalispell', 'Havre'],
+      },
+      {
+        name: 'Rhode Island',
+        defaultCity: 'Providence',
+        cities: ['Providence', 'Cranston', 'Warwick', 'Pawtucket', 'East Providence', 'Woonsocket', 'Newport', 'Coventry'],
+      },
+      {
+        name: 'Delaware',
+        defaultCity: 'Wilmington',
+        cities: ['Wilmington', 'Dover', 'Newark', 'Middletown', 'Bear', 'Smyrna', 'Milford', 'Seaford'],
+      },
+      {
+        name: 'South Dakota',
+        defaultCity: 'Sioux Falls',
+        cities: ['Sioux Falls', 'Rapid City', 'Aberdeen', 'Brookings', 'Watertown', 'Mitchell', 'Yankton', 'Pierre'],
+      },
+      {
+        name: 'North Dakota',
+        defaultCity: 'Fargo',
+        cities: ['Fargo', 'Bismarck', 'Grand Forks', 'Minot', 'West Fargo', 'Williston', 'Dickinson', 'Mandan'],
+      },
+      {
+        name: 'Alaska',
+        defaultCity: 'Anchorage',
+        cities: ['Anchorage', 'Fairbanks', 'Juneau', 'Wasilla', 'Sitka', 'Ketchikan', 'Kenai', 'Kodiak'],
+      },
+      {
+        name: 'Vermont',
+        defaultCity: 'Burlington',
+        cities: ['Burlington', 'South Burlington', 'Rutland', 'Barre', 'Montpelier', 'Winooski', 'St. Albans', 'Brattleboro'],
+      },
+      {
+        name: 'Wyoming',
+        defaultCity: 'Cheyenne',
+        cities: ['Cheyenne', 'Casper', 'Laramie', 'Gillette', 'Rock Springs', 'Sheridan', 'Green River', 'Jackson'],
       },
     ],
   },
@@ -1019,6 +1118,238 @@ export const COUNTRIES: CountryConfig[] = [
         defaultCity: 'Christchurch',
         cities: ['Christchurch', 'Timaru', 'Ashburton', 'Rangiora', 'Rolleston'],
       },
+    ],
+  },
+
+  // ================= ADDITIONAL NORTH AMERICA =================
+  {
+    code: 'Costa Rica',
+    name: 'Costa Rica',
+    flag: '🇨🇷',
+    continent: 'north_america',
+    defaultState: 'San José',
+    states: [
+      { name: 'San José', defaultCity: 'San José', cities: ['San José', 'Escazú', 'Santa Ana', 'Desamparados', 'Curridabat'] },
+      { name: 'Alajuela', defaultCity: 'Alajuela', cities: ['Alajuela', 'San Carlos', 'Grecia', 'San Ramón'] },
+      { name: 'Guanacaste', defaultCity: 'Liberia', cities: ['Liberia', 'Tamarindo', 'Nicoya', 'Santa Cruz'] },
+    ],
+  },
+  {
+    code: 'Panama',
+    name: 'Panama',
+    flag: '🇵🇦',
+    continent: 'north_america',
+    defaultState: 'Panamá',
+    states: [
+      { name: 'Panamá', defaultCity: 'Panama City', cities: ['Panama City', 'San Miguelito', 'Tocumen', 'Arraiján'] },
+      { name: 'Chiriquí', defaultCity: 'David', cities: ['David', 'Boquete', 'Bugaba'] },
+    ],
+  },
+
+  // ================= ADDITIONAL EUROPE =================
+  {
+    code: 'Portugal',
+    name: 'Portugal',
+    flag: '🇵🇹',
+    continent: 'europe',
+    defaultState: 'Lisbon',
+    states: [
+      { name: 'Lisbon', defaultCity: 'Lisbon', cities: ['Lisbon', 'Sintra', 'Cascais', 'Oeiras', 'Almada', 'Amadora'] },
+      { name: 'Porto', defaultCity: 'Porto', cities: ['Porto', 'Vila Nova de Gaia', 'Matosinhos', 'Braga', 'Guimarães'] },
+      { name: 'Algarve', defaultCity: 'Faro', cities: ['Faro', 'Albufeira', 'Lagos', 'Portimão', 'Loulé'] },
+    ],
+  },
+  {
+    code: 'Belgium',
+    name: 'Belgium',
+    flag: '🇧🇪',
+    continent: 'europe',
+    defaultState: 'Brussels',
+    states: [
+      { name: 'Brussels', defaultCity: 'Brussels', cities: ['Brussels', 'Ixelles', 'Uccle', 'Schaerbeek', 'Anderlecht'] },
+      { name: 'Flanders', defaultCity: 'Antwerp', cities: ['Antwerp', 'Ghent', 'Bruges', 'Leuven', 'Mechelen', 'Hasselt'] },
+      { name: 'Wallonia', defaultCity: 'Liège', cities: ['Liège', 'Charleroi', 'Namur', 'Mons', 'Wavre'] },
+    ],
+  },
+  {
+    code: 'Sweden',
+    name: 'Sweden',
+    flag: '🇸🇪',
+    continent: 'europe',
+    defaultState: 'Stockholm',
+    states: [
+      { name: 'Stockholm', defaultCity: 'Stockholm', cities: ['Stockholm', 'Solna', 'Södertälje', 'Täby', 'Nacka'] },
+      { name: 'Västra Götaland', defaultCity: 'Gothenburg', cities: ['Gothenburg', 'Borås', 'Mölndal', 'Trollhättan'] },
+      { name: 'Skåne', defaultCity: 'Malmö', cities: ['Malmö', 'Lund', 'Helsingborg', 'Kristianstad'] },
+    ],
+  },
+  {
+    code: 'Poland',
+    name: 'Poland',
+    flag: '🇵🇱',
+    continent: 'europe',
+    defaultState: 'Masovia',
+    states: [
+      { name: 'Masovia', defaultCity: 'Warsaw', cities: ['Warsaw', 'Radom', 'Płock', 'Piaseczno'] },
+      { name: 'Lesser Poland', defaultCity: 'Kraków', cities: ['Kraków', 'Tarnów', 'Nowy Sącz'] },
+      { name: 'Lower Silesia', defaultCity: 'Wrocław', cities: ['Wrocław', 'Wałbrzych', 'Legnica'] },
+      { name: 'Pomerania', defaultCity: 'Gdańsk', cities: ['Gdańsk', 'Gdynia', 'Sopot'] },
+    ],
+  },
+
+  // ================= ADDITIONAL ASIA =================
+  {
+    code: 'Philippines',
+    name: 'Philippines',
+    flag: '🇵🇭',
+    continent: 'asia',
+    defaultState: 'Metro Manila',
+    states: [
+      { name: 'Metro Manila', defaultCity: 'Makati', cities: ['Makati', 'Manila', 'Quezon City', 'Taguig', 'Pasig', 'Mandaluyong', 'Pasay'] },
+      { name: 'Central Visayas', defaultCity: 'Cebu City', cities: ['Cebu City', 'Mandaue', 'Lapu-Lapu', 'Talisay'] },
+      { name: 'Davao Region', defaultCity: 'Davao City', cities: ['Davao City', 'Tagum', 'Panabo'] },
+    ],
+  },
+  {
+    code: 'Malaysia',
+    name: 'Malaysia',
+    flag: '🇲🇾',
+    continent: 'asia',
+    defaultState: 'Kuala Lumpur',
+    states: [
+      { name: 'Kuala Lumpur', defaultCity: 'Kuala Lumpur', cities: ['Kuala Lumpur', 'Petaling Jaya', 'Subang Jaya', 'Shah Alam', 'Cheras'] },
+      { name: 'Penang', defaultCity: 'George Town', cities: ['George Town', 'Butterworth', 'Bayan Lepas'] },
+      { name: 'Johor', defaultCity: 'Johor Bahru', cities: ['Johor Bahru', 'Iskandar Puteri', 'Batu Pahat'] },
+    ],
+  },
+  {
+    code: 'South Korea',
+    name: 'South Korea',
+    flag: '🇰🇷',
+    continent: 'asia',
+    defaultState: 'Seoul',
+    states: [
+      { name: 'Seoul', defaultCity: 'Seoul', cities: ['Seoul', 'Gangnam', 'Jongno', 'Mapo', 'Songpa', 'Incheon'] },
+      { name: 'Busan', defaultCity: 'Busan', cities: ['Busan', 'Haeundae', 'Seomyeon', 'Ulsan'] },
+    ],
+  },
+
+  // ================= ADDITIONAL MIDDLE EAST =================
+  {
+    code: 'Qatar',
+    name: 'Qatar',
+    flag: '🇶🇦',
+    continent: 'middle_east',
+    defaultState: 'Doha',
+    states: [
+      { name: 'Doha', defaultCity: 'Doha', cities: ['Doha', 'West Bay', 'The Pearl', 'Al Wakrah', 'Al Rayyan', 'Lusail'] },
+    ],
+  },
+  {
+    code: 'Kuwait',
+    name: 'Kuwait',
+    flag: '🇰🇼',
+    continent: 'middle_east',
+    defaultState: 'Al Asimah',
+    states: [
+      { name: 'Al Asimah', defaultCity: 'Kuwait City', cities: ['Kuwait City', 'Salmiya', 'Hawalli', 'Farwaniya'] },
+    ],
+  },
+
+  // ================= SOUTH AMERICA =================
+  {
+    code: 'Brazil',
+    name: 'Brazil',
+    flag: '🇧🇷',
+    continent: 'south_america',
+    defaultState: 'São Paulo',
+    states: [
+      { name: 'São Paulo', defaultCity: 'São Paulo', cities: ['São Paulo', 'Campinas', 'Guarulhos', 'Santos', 'São Bernardo do Campo', 'Ribeirão Preto'] },
+      { name: 'Rio de Janeiro', defaultCity: 'Rio de Janeiro', cities: ['Rio de Janeiro', 'Niterói', 'Duque de Caxias', 'Nova Iguaçu'] },
+      { name: 'Minas Gerais', defaultCity: 'Belo Horizonte', cities: ['Belo Horizonte', 'Uberlândia', 'Contagem', 'Juiz de Fora'] },
+      { name: 'Paraná', defaultCity: 'Curitiba', cities: ['Curitiba', 'Londrina', 'Maringá'] },
+    ],
+  },
+  {
+    code: 'Argentina',
+    name: 'Argentina',
+    flag: '🇦🇷',
+    continent: 'south_america',
+    defaultState: 'Buenos Aires',
+    states: [
+      { name: 'Buenos Aires', defaultCity: 'Buenos Aires', cities: ['Buenos Aires', 'La Plata', 'Mar del Plata', 'Vicente López', 'San Isidro'] },
+      { name: 'Córdoba', defaultCity: 'Córdoba', cities: ['Córdoba', 'Villa Carlos Paz', 'Río Cuarto'] },
+      { name: 'Santa Fe', defaultCity: 'Rosario', cities: ['Rosario', 'Santa Fe'] },
+    ],
+  },
+  {
+    code: 'Colombia',
+    name: 'Colombia',
+    flag: '🇨🇴',
+    continent: 'south_america',
+    defaultState: 'Bogotá',
+    states: [
+      { name: 'Bogotá', defaultCity: 'Bogotá', cities: ['Bogotá', 'Chía', 'Soacha'] },
+      { name: 'Antioquia', defaultCity: 'Medellín', cities: ['Medellín', 'Envigado', 'Itagüí', 'Rionegro'] },
+      { name: 'Valle del Cauca', defaultCity: 'Cali', cities: ['Cali', 'Palmira', 'Yumbo'] },
+    ],
+  },
+  {
+    code: 'Chile',
+    name: 'Chile',
+    flag: '🇨🇱',
+    continent: 'south_america',
+    defaultState: 'Santiago Metropolitan',
+    states: [
+      { name: 'Santiago Metropolitan', defaultCity: 'Santiago', cities: ['Santiago', 'Providencia', 'Las Condes', 'Vitacura', 'Ñuñoa'] },
+      { name: 'Valparaíso', defaultCity: 'Valparaíso', cities: ['Valparaíso', 'Viña del Mar', 'Concón'] },
+    ],
+  },
+
+  // ================= AFRICA =================
+  {
+    code: 'South Africa',
+    name: 'South Africa',
+    flag: '🇿🇦',
+    continent: 'africa',
+    defaultState: 'Gauteng',
+    states: [
+      { name: 'Gauteng', defaultCity: 'Johannesburg', cities: ['Johannesburg', 'Sandton', 'Pretoria', 'Centurion', 'Midrand', 'Randburg'] },
+      { name: 'Western Cape', defaultCity: 'Cape Town', cities: ['Cape Town', 'Stellenbosch', 'Paarl', 'George', 'Somerset West'] },
+      { name: 'KwaZulu-Natal', defaultCity: 'Durban', cities: ['Durban', 'Umhlanga', 'Pietermaritzburg', 'Ballito'] },
+    ],
+  },
+  {
+    code: 'Nigeria',
+    name: 'Nigeria',
+    flag: '🇳🇬',
+    continent: 'africa',
+    defaultState: 'Lagos',
+    states: [
+      { name: 'Lagos', defaultCity: 'Lagos', cities: ['Lagos', 'Ikeja', 'Victoria Island', 'Lekki', 'Ikoyi'] },
+      { name: 'FCT Abuja', defaultCity: 'Abuja', cities: ['Abuja', 'Wuse', 'Maitama', 'Garki'] },
+    ],
+  },
+  {
+    code: 'Kenya',
+    name: 'Kenya',
+    flag: '🇰🇪',
+    continent: 'africa',
+    defaultState: 'Nairobi',
+    states: [
+      { name: 'Nairobi', defaultCity: 'Nairobi', cities: ['Nairobi', 'Westlands', 'Kilimani', 'Karen'] },
+      { name: 'Mombasa', defaultCity: 'Mombasa', cities: ['Mombasa', 'Nyali'] },
+    ],
+  },
+  {
+    code: 'Egypt',
+    name: 'Egypt',
+    flag: '🇪🇬',
+    continent: 'africa',
+    defaultState: 'Cairo',
+    states: [
+      { name: 'Cairo', defaultCity: 'Cairo', cities: ['Cairo', 'New Cairo', 'Maadi', 'Zamalek', 'Heliopolis', 'Giza'] },
+      { name: 'Alexandria', defaultCity: 'Alexandria', cities: ['Alexandria'] },
     ],
   },
 ];

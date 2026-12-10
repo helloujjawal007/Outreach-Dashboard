@@ -521,11 +521,42 @@ export class GmbScraperService {
           HARD_DEADLINE,
           (chunkLeads) => {
             if (chunkLeads.length > 0) {
-              const seen = new Set(job.leads.map((l) => `${l.businessName.toLowerCase()}|${(l.phone || '').trim()}`));
+              const seenNames = new Set(job.leads.map((l) => this.cleanBizName(l.businessName)).filter(Boolean));
+              const seenPhones = new Set(
+                job.leads
+                  .map((l) => (l.phone || '').replace(/\D/g, '').slice(-10))
+                  .filter((p) => p.length >= 7)
+              );
+              const seenDomains = new Set(
+                job.leads
+                  .map((l) => {
+                    try {
+                      return l.website ? new URL(l.website).hostname.replace(/^www\./, '').toLowerCase() : '';
+                    } catch {
+                      return '';
+                    }
+                  })
+                  .filter((d) => d.length > 3)
+              );
+
               for (const item of chunkLeads) {
-                const key = `${item.businessName.toLowerCase()}|${(item.phone || '').trim()}`;
-                if (!seen.has(key) && job.leads.length < effectiveLimit) {
-                  seen.add(key);
+                if (job.leads.length >= effectiveLimit) break;
+                const normName = this.cleanBizName(item.businessName);
+                const pLast10 = (item.phone || '').replace(/\D/g, '').slice(-10);
+                let host = '';
+                try {
+                  if (item.website) host = new URL(item.website).hostname.replace(/^www\./, '').toLowerCase();
+                } catch {}
+
+                const isDup =
+                  (normName && seenNames.has(normName)) ||
+                  (pLast10.length >= 7 && seenPhones.has(pLast10)) ||
+                  (host.length > 3 && seenDomains.has(host));
+
+                if (!isDup) {
+                  if (normName) seenNames.add(normName);
+                  if (pLast10.length >= 7) seenPhones.add(pLast10);
+                  if (host.length > 3) seenDomains.add(host);
                   job.leads.push(item);
                 }
               }
@@ -601,8 +632,8 @@ export class GmbScraperService {
     }
 
     const normalizedEffectiveLimit = Math.max(1, limit || effectiveLimit);
-    const candidateMultiplier = params.requireEmail ? 2.5 : 1.1;
-    const targetCandidateLimit = Math.min(750, Math.ceil(normalizedEffectiveLimit * candidateMultiplier));
+    const candidateMultiplier = params.requireEmail ? 2.8 : 1.35;
+    const targetCandidateLimit = Math.min(800, Math.ceil(normalizedEffectiveLimit * candidateMultiplier));
     const perLocationQuota = leadsPerLocation && leadsPerLocation > 0 ? leadsPerLocation : normalizedEffectiveLimit;
 
     console.log(
@@ -621,6 +652,7 @@ export class GmbScraperService {
     const rawList: ScrapedLeadItem[] = [];
     const existingNames = new Set<string>();
     const existingPhones = new Set<string>();
+    const existingDomains = new Set<string>();
     let lastCdpError: string | null = null;
 
     this.lastExcludedDuplicatesCount = 0;
@@ -693,17 +725,18 @@ export class GmbScraperService {
         const pDigits = formattedPhone.replace(/\D/g, '');
         const pLast10 = pDigits.length >= 7 ? pDigits.slice(-10) : '';
 
+        let host = '';
+        if (cleanWeb) {
+          try {
+            host = new URL(cleanWeb).hostname.replace(/^www\./, '').toLowerCase();
+          } catch {}
+        }
+
         // Check if lead already exists in CRM database
         let isDbMatch = false;
         if (normName && dbNames.has(normName)) isDbMatch = true;
         else if (pLast10 && dbPhones.has(pLast10)) isDbMatch = true;
-        else if (cleanWeb) {
-          try {
-            const u = new URL(cleanWeb);
-            const host = u.hostname.replace(/^www\./, '').toLowerCase();
-            if (host.length > 3 && dbDomains.has(host)) isDbMatch = true;
-          } catch {}
-        }
+        else if (host.length > 3 && dbDomains.has(host)) isDbMatch = true;
 
         if (isDbMatch) {
           excludedDbDuplicatesCount++;
@@ -711,9 +744,14 @@ export class GmbScraperService {
           continue;
         }
 
-        if (!existingNames.has(normName) && (!pLast10 || !existingPhones.has(pLast10))) {
+        if (
+          !existingNames.has(normName) &&
+          (!pLast10 || !existingPhones.has(pLast10)) &&
+          (host.length <= 3 || !existingDomains.has(host))
+        ) {
           existingNames.add(normName);
           if (pLast10) existingPhones.add(pLast10);
+          if (host.length > 3) existingDomains.add(host);
           rawList.push({
             ...r,
             phone: formattedPhone,

@@ -95,6 +95,50 @@ export function LeadScraperPage({ store, onNavigate }: Props) {
     setCustomCategoryInput('');
   };
 
+  const NICHE_GROUPS: Array<{ label: string; niches: string[] }> = [
+    {
+      label: '⚡ Top 10',
+      niches: ['Plumbing', 'Dentist', 'Real Estate', 'Roofing Contractor', 'HVAC & Cooling', 'Lawyer', 'Auto Repair', 'Gym & Fitness', 'Chiropractor', 'Accounting & CPA'],
+    },
+    {
+      label: '🏠 Home Services (12)',
+      niches: ['Plumbing', 'Roofing Contractor', 'HVAC & Cooling', 'Electrician', 'Landscaping & Lawn Care', 'Pest Control', 'General Contractor', 'Painting Contractor', 'Home Remodeling', 'Window & Door Installation', 'Pool Service & Repair', 'Tree Service'],
+    },
+    {
+      label: '🩺 Medical & Wellness (7)',
+      niches: ['Dentist', 'Cosmetic Dentist', 'Chiropractor', 'Med Spa & Aesthetics', 'Optometrist', 'Orthodontist', 'Physical Therapy'],
+    },
+    {
+      label: '⚖️ Legal & Finance (7)',
+      niches: ['Lawyer', 'Personal Injury Lawyer', 'Family Law Attorney', 'Immigration Lawyer', 'Accounting & CPA', 'Insurance Agency', 'Mortgage Broker'],
+    },
+    {
+      label: '🏢 Local & Commercial (8)',
+      niches: ['Real Estate', 'Property Management', 'Auto Repair', 'Auto Detailing', 'Gym & Fitness', 'Digital Marketing Agency', 'Commercial Cleaning', 'Moving Company'],
+    },
+  ];
+
+  const handleSelectNicheGroup = (niches: string[]) => {
+    const allAlreadySelected = niches.every((n) =>
+      selectedCategories.some((c) => c.toLowerCase() === n.toLowerCase())
+    );
+    if (allAlreadySelected) {
+      setSelectedCategories((prev) =>
+        prev.filter((c) => !niches.some((n) => n.toLowerCase() === c.toLowerCase()))
+      );
+    } else {
+      setSelectedCategories((prev) => {
+        const next = [...prev];
+        for (const n of niches) {
+          if (!next.some((c) => c.toLowerCase() === n.toLowerCase())) {
+            next.push(n);
+          }
+        }
+        return next;
+      });
+    }
+  };
+
   const handleSelectAllCategories = () => {
     setSelectedCategories([...POPULAR_CATEGORIES]);
   };
@@ -1020,15 +1064,15 @@ export function LeadScraperPage({ store, onNavigate }: Props) {
                 </button>
               </div>
 
-              <div className="md:col-span-7 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                <div className="flex-1 flex items-center gap-1.5 min-w-[130px]">
+              <div className="md:col-span-7 flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5 min-w-[140px]">
                   <label className="text-xs font-bold uppercase tracking-wider text-slate-700 whitespace-nowrap" title="Maximum total leads to scrape">
                     Total Cap:
                   </label>
                   <select
                     value={limit}
                     onChange={(e) => setLimit(Number(e.target.value))}
-                    className="flex-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 transition-all cursor-pointer shadow-2xs"
+                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 transition-all cursor-pointer shadow-2xs"
                   >
                     <option value={10}>10 Leads</option>
                     <option value={20}>20 Leads</option>
@@ -1050,14 +1094,14 @@ export function LeadScraperPage({ store, onNavigate }: Props) {
                 </div>
 
                 {/* Option to choose leads per city / location (10, 20, Custom input) */}
-                <div className="flex-1 flex items-center gap-1.5 bg-amber-50/80 border border-amber-300/80 px-2.5 py-1.5 rounded-xl shadow-2xs min-w-[180px]">
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-amber-950 whitespace-nowrap" title="Limit how many leads to collect from each city or region">
+                <div className="flex-1 flex items-center gap-1.5 bg-amber-50/80 border border-amber-300/80 px-2.5 py-1.5 rounded-xl shadow-2xs min-w-[225px]">
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-amber-950 whitespace-nowrap shrink-0" title="Limit how many leads to collect from each city or region">
                     Per City:
                   </label>
                   <select
                     value={leadsPerCityMode}
                     onChange={(e) => handleLeadsPerCityModeChange(e.target.value as any)}
-                    className="flex-1 rounded-lg border border-amber-300 bg-white px-2 py-1 text-xs font-bold text-amber-950 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500/30 transition-all cursor-pointer shadow-2xs"
+                    className="flex-1 min-w-0 w-full rounded-lg border border-amber-300 bg-white px-2 py-1 text-xs font-bold text-amber-950 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500/30 transition-all cursor-pointer shadow-2xs"
                   >
                     <option value="auto">Auto / All (Up to Cap)</option>
                     <option value="10">10 leads / city</option>
@@ -1104,9 +1148,34 @@ export function LeadScraperPage({ store, onNavigate }: Props) {
               </div>
             </div>
 
-            {/* Popular Niches Toggle Pills */}
-            <div className="space-y-1.5 pt-1">
-              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+            {/* 1-Click Niche Bundles & Popular Niches Toggle Pills */}
+            <div className="space-y-2 pt-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mr-1">
+                  1-Click Groups:
+                </span>
+                {NICHE_GROUPS.map((grp) => {
+                  const allIn = grp.niches.every((n) =>
+                    selectedCategories.some((c) => c.toLowerCase() === n.toLowerCase())
+                  );
+                  return (
+                    <button
+                      key={grp.label}
+                      type="button"
+                      onClick={() => handleSelectNicheGroup(grp.niches)}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer border ${
+                        allIn
+                          ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                          : 'bg-amber-50/80 text-amber-900 border-amber-200 hover:bg-amber-100'
+                      }`}
+                    >
+                      {allIn && <Check size={11} className="shrink-0" />}
+                      <span>{grp.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <span className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                 Click to toggle popular niches:
               </span>
               <div className="flex flex-wrap items-center gap-1.5">

@@ -8,7 +8,6 @@ import { CrmPage } from '@/pages/CrmPage';
 import { SendingHealthPage } from '@/pages/SendingHealthPage';
 import { AiCopilotPage } from '@/pages/AiCopilotPage';
 import { FailuresPage } from '@/pages/FailuresPage';
-import { DealsPipelinePage } from '@/pages/DealsPipelinePage';
 import { InboundEmailPopup } from '@/components/InboundEmailPopup';
 import { InboundRepliesModal } from '@/components/InboundRepliesModal';
 import { ScheduleListModal } from '@/components/ScheduleListModal';
@@ -18,11 +17,12 @@ import { CommandPalette } from '@/components/CommandPalette';
 import { SuppressionListModal } from '@/components/SuppressionListModal';
 import { WhatsAppConnectModal } from '@/components/WhatsAppConnectModal';
 import { api } from '@/services/api';
+import { registerDashboardWebMcpTools } from '@/services/webMcp';
 import type { CrmSubFilter, WhatsAppSessionStatus } from '@/types';
 import { getCountryFlag } from '@/utils/countryFlag';
 import { MessageSquare, RefreshCw, Zap, AlertTriangle, Search, MessageCircle, QrCode } from 'lucide-react';
 
-const VALID_PAGES: PageId[] = ['crm', 'builder', 'copilot', 'import', 'scraper', 'health', 'failures', 'pipeline'];
+const VALID_PAGES: PageId[] = ['crm', 'builder', 'copilot', 'import', 'scraper', 'health', 'failures'];
 
 function getInitialPage(): PageId {
   if (typeof window === 'undefined') return 'crm';
@@ -92,6 +92,19 @@ function AppShell({ onLogout }: { onLogout: () => Promise<void> }) {
       window.removeEventListener('hashchange', handlePopState);
     };
   }, []);
+
+  // Register Chrome WebMCP client-side tools (document.modelContext / navigator.modelContext)
+  useEffect(() => {
+    return registerDashboardWebMcpTools({
+      navigateToPage: (targetPage) => {
+        setPage(targetPage);
+        if (typeof window !== 'undefined') {
+          window.location.hash = targetPage;
+        }
+      },
+      refreshStore: store.refreshAll,
+    });
+  }, [store.refreshAll]);
 
   const counts = useMemo(() => {
     const activeLeads = store.leads.filter((l) => !l.deletedAt);
@@ -220,7 +233,6 @@ function AppShell({ onLogout }: { onLogout: () => Promise<void> }) {
     health: 'Infrastructure Deliverability & Health',
     copilot: 'AI Executive Copilot & Strategy Center',
     failures: 'Outreach Failures & 5-Slot Sender Log',
-    pipeline: 'Deals & Revenue Pipeline',
   };
 
   return (
@@ -384,7 +396,6 @@ function AppShell({ onLogout }: { onLogout: () => Promise<void> }) {
               )}
               {page === 'health' && <SendingHealthPage store={store} />}
               {page === 'failures' && <FailuresPage />}
-              {page === 'pipeline' && <DealsPipelinePage />}
             </div>
           )}
         </main>

@@ -115,17 +115,6 @@ export function CommandPalette({
       },
     },
     {
-      id: 'nav-pipeline',
-      title: 'Deals & Revenue Pipeline',
-      subtitle: 'View visual deal stages, revenue forecasts & opportunities',
-      icon: TrendingUp,
-      category: 'Navigation',
-      action: () => {
-        onNavigate('pipeline');
-        onClose();
-      },
-    },
-    {
       id: 'nav-health',
       title: 'Sending Health & Mailboxes',
       subtitle: 'Inspect connected SMTP inboxes and rotation limits',
@@ -170,19 +159,6 @@ export function CommandPalette({
       },
     },
     // Quick Actions
-    {
-      id: 'act-new-deal',
-      title: 'Create New Deal',
-      subtitle: 'Add an opportunity to the pipeline',
-      icon: Plus,
-      category: 'Actions',
-      badge: 'Action',
-      action: () => {
-        onClose();
-        if (onOpenNewDeal) onOpenNewDeal();
-        else onNavigate('crm');
-      },
-    },
     {
       id: 'act-today-tasks',
       title: "Open Today's Tasks",

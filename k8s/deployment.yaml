@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: outreach-dashboard
+  namespace: outreach-dashboard
+spec:
+  # Single replica preserves 5-slot scheduler advisory lock & WhatsApp session consistency
+  replicas: 1
+  selector:
+    matchLabels:
+      app: outreach-dashboard
+  template:
+    metadata:
+      labels:
+        app: outreach-dashboard
+    spec:
+      containers:
+        - name: outreach-dashboard
+          image: outreach-dashboard:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 5001
+          envFrom:
+            - configMapRef:
+                name: outreach-config
+            - secretRef:
+                name: outreach-secrets
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1536Mi"
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 5001
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 5001
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 5
+          volumeMounts:
+            - name: audits-tmp
+              mountPath: /app/server/data/audits
+      volumes:
+        - name: audits-tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: outreach-dashboard
+  namespace: outreach-dashboard
+spec:
+  type: LoadBalancer
+  selector:
+    app: outreach-dashboard
+  ports:
+    - name: http
+      port: 80
+      targetPort: 5001

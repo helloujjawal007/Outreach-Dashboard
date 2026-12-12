@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: outreach-config
+  namespace: outreach-dashboard
+data:
+  NODE_ENV: "production"
+  PORT: "5001"
+  CHROME_PATH: "/usr/bin/chromium"
+  NODE_OPTIONS: "--dns-result-order=ipv4first"
+  SCRAPER_TIMEOUT_MS: "300000"
+  PUBLIC_APP_URL: "https://your-domain.example.com"

@@ -21,7 +21,7 @@ export const SENDER_CONFIG = {
   pdfFooterText: 'Prepared by Cloud Consultancy • Systems & Architecture Advisory • cloudconsultancy.ad@gmail.com',
   pdfHeaderTitle: 'Cloud Consultancy - Technical Review & Audit Memo',
 
-  // Physical Compliance Address
-  physicalAddress: 'DLF Cyber City, Tower B, Level 5, Gurugram, HR 122002, India',
+  // Physical Compliance Address (disabled — emails do not include an office address)
+  physicalAddress: '',
 } as const;
 

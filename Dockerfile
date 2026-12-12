@@ -1,9 +1,10 @@
-# Multi-stage Dockerfile for Outreach Dashboard with Chromium pre-installed
-FROM node:20-bullseye-slim AS base
+# Production Dockerfile for Outreach Dashboard with Headless Chromium & IPv4 DNS priority
+FROM node:22-bookworm-slim
 
-# Install system dependencies & Chromium for headless Google Maps scraping
+# Install Chromium, fonts, and shared libraries required for headless scraping & PDF rendering
 RUN apt-get update && apt-get install -y --no-install-recommends \
     chromium \
+    curl \
     fonts-liberation \
     ca-certificates \
     libasound2 \
@@ -16,7 +17,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libexpat1 \
     libfontconfig1 \
     libgbm1 \
-    libgcc1 \
+    libgcc-s1 \
     libglib2.0-0 \
     libgtk-3-0 \
     libnspr4 \
@@ -40,25 +41,24 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 ENV CHROME_PATH=/usr/bin/chromium
+ENV PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true
 ENV NODE_ENV=production
 ENV PORT=5001
+ENV NODE_OPTIONS=--dns-result-order=ipv4first
 
 WORKDIR /app
 
-# Copy dependency definitions
 COPY package*.json ./
+RUN npm ci
 
-# Install dependencies
-RUN npm install
-
-# Copy application source
 COPY . .
 
-# Build Vite frontend
-RUN npm run build
+# Build Vite frontend & ensure audit PDF directory exists
+RUN npm run build && mkdir -p /app/server/data/audits
 
-# Expose server port
 EXPOSE 5001
 
-# Start backend server
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD curl -fsS http://127.0.0.1:5001/api/health || exit 1
+
 CMD ["npm", "start"]

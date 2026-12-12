@@ -1,0 +1,48 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: outreach_dashboard
+      POSTGRES_USER: outreach
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-outreach_secret_change_me}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U outreach -d outreach_dashboard"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${PORT:-5001}:5001"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: "5001"
+      CHROME_PATH: /usr/bin/chromium
+      NODE_OPTIONS: --dns-result-order=ipv4first
+      DATABASE_URL: postgres://outreach:${POSTGRES_PASSWORD:-outreach_secret_change_me}@postgres:5432/outreach_dashboard
+    volumes:
+      - audits_data:/app/server/data/audits
+
+  # Optional local SMTP sandbox catcher (start with: docker compose --profile sandbox up)
+  mailpit:
+    image: axllent/mailpit:latest
+    profiles: ["sandbox"]
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+volumes:
+  pgdata:
+  audits_data:

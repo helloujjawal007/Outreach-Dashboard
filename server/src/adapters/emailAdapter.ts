@@ -71,7 +71,6 @@ export function buildHumanoidHtml(bodyText: string): string {
       const lines = trimmed.split('\n');
       const greeting = escapeHtml(lines[0] || 'Best regards,');
       const teamName = escapeHtml(lines[1] || 'Cloud Consultancy Team');
-      const addressLines = lines.slice(3).filter((l) => l.trim().length > 0);
 
       return `
         <table cellpadding="0" cellspacing="0" border="0" style="margin-top: 20px; border-top: 1px solid #e2e8f0; padding-top: 14px; width: 100%;">
@@ -90,11 +89,6 @@ export function buildHumanoidHtml(bodyText: string): string {
                 <span style="color: #cbd5e1; margin: 0 4px;">&bull;</span>
                 <a href="https://cloudconsultancy.in" style="color: #2563eb; text-decoration: none; font-weight: 500;">cloudconsultancy.in</a>
               </div>
-              ${
-                addressLines.length > 0
-                  ? `<div style="font-size: 10.5px; color: #94a3b8; margin-top: 8px; line-height: 1.4;">${escapeHtml(addressLines.join(' '))}</div>`
-                  : ''
-              }
             </td>
           </tr>
         </table>
@@ -146,12 +140,7 @@ export function buildHumanoidHtml(bodyText: string): string {
       `.trim();
     }
 
-    // 5. Standalone postal address check
-    if (/Sector V|Kolkata|West Bengal|700091/i.test(trimmed) && trimmed.length < 150) {
-      return `<p style="margin: 8px 0 0 0; font-size: 10.5px; color: #94a3b8; line-height: 1.4;">${escapeHtml(trimmed)}</p>`;
-    }
-
-    // 6. Regular paragraph styling with subtle badge highlights
+    // 5. Regular paragraph styling with subtle badge highlights
     let escaped = escapeHtml(trimmed);
 
     // Style attachment mention into a clean, modern pill

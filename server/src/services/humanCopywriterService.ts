@@ -137,34 +137,18 @@ export class HumanCopywriterService {
   }
 
   /**
-   * Physical postal address (configurable via environment variable)
-   * Refuses send if unset or matching known generic placeholders.
+   * Physical postal address (disabled: outbound emails do not include an office address)
    */
   public getPostalAddress(): string {
-    const address = (
-      process.env.COMPANY_POSTAL_ADDRESS ||
-      process.env.OUTREACH_POSTAL_ADDRESS ||
-      'Salt Lake Tech Hub, Sector V, Kolkata, West Bengal 700091, India'
-    ).trim();
-
-    if (
-      !address ||
-      /100 pine street|suite 1250|123 main st|your address|placeholder|city, state/i.test(address)
-    ) {
-      throw new Error(
-        `Refusing to send email: COMPANY_POSTAL_ADDRESS is unset or a known placeholder ("${address}"). A valid physical postal address is required for anti-spam compliance.`
-      );
-    }
-    return address;
+    return '';
   }
 
   /**
-   * Builds genuine humanoid signature with valid postal address.
+   * Builds genuine humanoid signature without an office postal address.
    * Free of robotic automated unsubscribe hyperlinks (RFC 8058 List-Unsubscribe is attached in email MIME headers).
    */
   public buildFooter(_leadId?: string, _leadEmail?: string): string {
-    const address = this.getPostalAddress();
-    return `Best regards,\n${this.agencyName} Team\n${this.senderEmail}\n${address}`;
+    return `Best regards,\n${this.agencyName} Team\n${this.senderEmail}`;
   }
 
   private compose(bodyLines: string[], leadId?: string, leadEmail?: string): string {

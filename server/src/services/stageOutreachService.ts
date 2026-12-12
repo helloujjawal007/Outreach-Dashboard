@@ -15,6 +15,7 @@ import { validateAuditAsset } from '../utils/auditPolicy';
 import { resolveRecipientTimezone, isWithinRecipientWindow } from '../utils/timezoneHelper';
 import { fiveSlotSenderService } from './fiveSlotSenderService';
 import { logPipeline, logPipelineError, logSlotStep } from '../utils/pipelineLogger';
+import { getAuditsDir } from '../utils/storagePaths';
 
 export interface StageDispatchResult {
   leadId: string;
@@ -757,7 +758,7 @@ export class StageOutreachService {
               const pdfCheck = workflowRoutingService.validateAuditPdf(lead.audit_pdf_path, lead.website);
               if (pdfCheck.isValid) {
                 // Item 15: Keep an archived copy of the exact PDF actually sent
-                const archiveDir = path.resolve(process.cwd(), 'server', 'data', 'audits', 'sent_archive');
+                const archiveDir = path.join(getAuditsDir(), 'sent_archive');
                 if (!fs.existsSync(archiveDir)) {
                   fs.mkdirSync(archiveDir, { recursive: true });
                 }

@@ -1,8 +1,13 @@
 import { Router, type Request, type Response } from 'express';
+import fs from 'fs';
+import path from 'path';
+import dns from 'node:dns';
 import { query, testConnection } from '../config/db';
 import { ollamaService } from '../services/ollamaService';
 import { emailAdapter } from '../adapters/emailAdapter';
 import { extractToken, verifySessionToken } from '../middleware/auth';
+import { resolveChromePath } from '../utils/chromeResolver';
+import { getAuditsDir } from '../utils/storagePaths';
 
 export const healthRouter = Router();
 
@@ -292,5 +297,55 @@ healthRouter.get('/test-form', (_req: Request, res: Response) => {
 // POST /api/health/test-form-submit - Receives submitted form
 healthRouter.post('/test-form-submit', (req: Request, res: Response) => {
   res.json({ success: true, message: 'Inquiry received successfully', received: req.body });
+});
+
+// GET /api/health/diagnostics - Protected production diagnostics (Chrome, PDF storage, DB, DNS)
+healthRouter.get('/diagnostics', async (req: Request, res: Response) => {
+  const token = extractToken(req);
+  const hasSession = token ? verifySessionToken(token) : false;
+  const headerSecret = String(req.headers['x-diagnostics-secret'] || '').trim();
+  const expectedSecret = (process.env.DIAGNOSTICS_SECRET || '').trim();
+  const hasSecret = Boolean(expectedSecret && headerSecret && headerSecret === expectedSecret);
+
+  if (!hasSession && !hasSecret) {
+    return res.status(401).json({ success: false, error: 'Unauthorized diagnostics request' });
+  }
+
+  const chromePath = resolveChromePath();
+  const auditsDir = getAuditsDir();
+  let auditsWritable = false;
+  try {
+    const probeFile = path.join(auditsDir, `.diag_${Date.now()}.tmp`);
+    fs.writeFileSync(probeFile, 'ok');
+    fs.unlinkSync(probeFile);
+    auditsWritable = true;
+  } catch {
+    auditsWritable = false;
+  }
+
+  const dbOk = await testConnection().catch(() => false);
+
+  return res.json({
+    success: true,
+    runtime: {
+      nodeVersion: process.version,
+      platform: process.platform,
+      arch: process.arch,
+      nodeEnv: process.env.NODE_ENV || 'development',
+      port: process.env.PORT || '5001',
+      dnsResultOrder: typeof dns.getDefaultResultOrder === 'function' ? dns.getDefaultResultOrder() : 'unknown',
+    },
+    chrome: {
+      resolvedPath: chromePath,
+      available: Boolean(chromePath),
+    },
+    storage: {
+      auditsDir,
+      writable: auditsWritable,
+    },
+    database: {
+      connected: dbOk,
+    },
+  });
 });
 

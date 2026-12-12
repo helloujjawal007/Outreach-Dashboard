@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { clientAuditService } from '../services/clientAuditIntelligenceService';
 import { technicalAuditPdfService } from '../services/technicalAuditPdfService';
+import { getAuditsDir } from '../utils/storagePaths';
 import { query } from '../config/db';
 import {
   generateScopedPdfToken,
@@ -67,7 +68,7 @@ auditRouter.get('/download/:filename', async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, error: 'Invalid audit PDF filename requested.' });
     }
 
-    const auditsDir = path.resolve(process.cwd(), 'server', 'data', 'audits');
+    const auditsDir = getAuditsDir();
     let pdfPath = path.resolve(auditsDir, rawFilename);
 
     // Hard boundary assertion: ensure resolved path is strictly within auditsDir
@@ -239,7 +240,7 @@ auditRouter.get('/lead/:leadId/pdf', async (req: Request, res: Response) => {
     let pdfPath = row.audit_pdf_path;
     let pdfName = row.audit_pdf_name || 'Technical_Audit_Report.pdf';
 
-    const auditsDir = path.join(process.cwd(), 'server', 'data', 'audits');
+    const auditsDir = getAuditsDir();
 
     if (!pdfPath || !fs.existsSync(pdfPath)) {
       if (pdfName && fs.existsSync(path.join(auditsDir, path.basename(pdfName)))) {
@@ -543,7 +544,7 @@ auditRouter.get('/download-pdf', (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'Invalid PDF filename requested.' });
     }
 
-    const auditsDir = path.resolve(process.cwd(), 'server', 'data', 'audits');
+    const auditsDir = getAuditsDir();
     const filePath = path.join(auditsDir, safeFile);
 
     if (!fs.existsSync(filePath)) {

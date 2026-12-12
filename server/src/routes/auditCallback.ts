@@ -12,6 +12,7 @@ import { technicalAuditPdfService } from '../services/technicalAuditPdfService';
 import { stageOutreachService } from '../services/stageOutreachService';
 import type { ClientAuditReport } from '../services/clientAuditIntelligenceService';
 import { logPipeline, logPipelineError } from '../utils/pipelineLogger';
+import { getAuditsDir } from '../utils/storagePaths';
 
 export const auditCallbackRouter = Router();
 
@@ -306,10 +307,7 @@ auditCallbackRouter.post('/', async (req: Request, res: Response) => {
     }
 
     // 3. Ensure audit directory & clean retention
-    const auditsDir = path.resolve(process.cwd(), 'server', 'data', 'audits');
-    if (!fs.existsSync(auditsDir)) {
-      fs.mkdirSync(auditsDir, { recursive: true });
-    }
+    const auditsDir = getAuditsDir();
     await cleanupOldAuditPdfs(auditsDir, 28);
 
     // 4. Client-Friendly PDF Synthesis (preferred whenever TD delivers structured findings/metrics)

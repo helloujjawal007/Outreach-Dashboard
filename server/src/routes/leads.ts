@@ -5,6 +5,7 @@ import validator from 'validator';
 import { query } from '../config/db';
 import { softDeleteEntities } from '../services/softDeleteService';
 import { ensurePhoneWithCountryCode } from '../utils/phoneCountryCode';
+import { getAuditsDir } from '../utils/storagePaths';
 
 export function sanitizeCsvFormula(value: string): string {
   if (!value || typeof value !== 'string') return '';
@@ -865,7 +866,7 @@ leadsRouter.delete('/:id/permanent', async (req: Request, res: Response) => {
     // Clean up physical PDF file from server/data/audits/
     if (pdfRes.rows.length > 0) {
       const { audit_pdf_name, audit_pdf_path } = pdfRes.rows[0];
-      const auditsDir = path.resolve(process.cwd(), 'server', 'data', 'audits');
+      const auditsDir = getAuditsDir();
       if (audit_pdf_path && fs.existsSync(audit_pdf_path)) {
         try { fs.unlinkSync(audit_pdf_path); } catch (e) { console.warn('Could not unlink PDF:', e); }
       } else if (audit_pdf_name) {

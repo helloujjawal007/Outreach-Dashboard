@@ -2003,7 +2003,13 @@ export class FiveSlotSenderService {
     );
 
     const settings = await this.getSettings();
-    const appBaseUrl = (env.APP_URL || process.env.APP_URL || `http://localhost:${env.PORT || 5001}`).replace(/\/+$/, '');
+    const appBaseUrl = (
+      env.APP_URL ||
+      process.env.APP_URL ||
+      process.env.PUBLIC_APP_URL ||
+      process.env.RENDER_EXTERNAL_URL ||
+      `http://localhost:${env.PORT || 5001}`
+    ).replace(/\/+$/, '');
     // Secret is conveyed strictly via headers; never exposed in the URL query string
     const callbackUrl = `${appBaseUrl}/api/audit-callback`;
 

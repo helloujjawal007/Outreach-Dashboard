@@ -1,16 +1,30 @@
 services:
   - type: web
     name: outreach-dashboard
-    runtime: node
-    plan: free
-    buildCommand: ./render-build.sh
-    startCommand: npm start
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
         value: production
-      - key: PORT
-        value: 5001
-      - key: ADMIN_PASSWORD
-        value: ChangeMeToYourSecurePassword123!
+      - key: CHROME_PATH
+        value: /usr/bin/chromium
+      - key: PUPPETEER_SKIP_CHROMIUM_DOWNLOAD
+        value: "true"
       - key: NODE_OPTIONS
         value: --dns-result-order=ipv4first
+      - key: AUDITS_DIR
+        value: /app/server/data/audits
+      - key: PDF_CONCURRENCY
+        value: "2"
+      - key: PDF_TIMEOUT_MS
+        value: "30000"
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: PUBLIC_APP_URL
+        sync: false

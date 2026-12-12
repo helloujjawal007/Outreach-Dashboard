@@ -8,10 +8,13 @@ import { isValidPdfFile } from '../utils/auditPolicy';
 import { query } from '../config/db';
 import { logPipeline, logPipelineError } from '../utils/pipelineLogger';
 import { resolveChromePath, isHeadlessShellPath } from '../utils/chromeResolver';
+import { getAuditsDir } from '../utils/storagePaths';
 
 const execFileAsync = promisify(execFile);
 
 export const MIN_REAL_PDF_BYTES = 10 * 1024; // 10 KB sanity threshold
+const PDF_CONCURRENCY = Math.max(1, parseInt(process.env.PDF_CONCURRENCY || '2', 10) || 2);
+const PDF_TIMEOUT_MS = Math.max(10000, parseInt(process.env.PDF_TIMEOUT_MS || '30000', 10) || 30000);
 
 export interface GeneratedPdfResult {
   pdfPath: string;
@@ -22,12 +25,29 @@ export interface GeneratedPdfResult {
 }
 
 export class TechnicalAuditPdfService {
-  private readonly AUDITS_DIR = path.resolve(process.cwd(), 'server', 'data', 'audits');
+  private readonly AUDITS_DIR = getAuditsDir();
+  private activePdfJobs = 0;
+  private readonly pdfWaitQueue: Array<() => void> = [];
 
   constructor() {
     if (!fs.existsSync(this.AUDITS_DIR)) {
       fs.mkdirSync(this.AUDITS_DIR, { recursive: true });
     }
+  }
+
+  private async acquirePdfSlot(): Promise<void> {
+    if (this.activePdfJobs < PDF_CONCURRENCY) {
+      this.activePdfJobs++;
+      return;
+    }
+    await new Promise<void>((resolve) => this.pdfWaitQueue.push(resolve));
+    this.activePdfJobs++;
+  }
+
+  private releasePdfSlot(): void {
+    this.activePdfJobs = Math.max(0, this.activePdfJobs - 1);
+    const next = this.pdfWaitQueue.shift();
+    if (next) next();
   }
 
   /**
@@ -662,6 +682,7 @@ export class TechnicalAuditPdfService {
     const chromePath = this.getChromeExecutable();
 
     if (chromePath) {
+      await this.acquirePdfSlot();
       try {
         const isHeadlessShell = isHeadlessShellPath(chromePath);
         const args = [
@@ -674,7 +695,7 @@ export class TechnicalAuditPdfService {
           `--print-to-pdf=${targetPdfPath}`,
           tempHtmlPath,
         ];
-        await execFileAsync(chromePath, args, { timeout: 15000 });
+        await execFileAsync(chromePath, args, { timeout: PDF_TIMEOUT_MS });
 
         if (fs.existsSync(targetPdfPath)) {
           const stats = fs.statSync(targetPdfPath);
@@ -683,11 +704,6 @@ export class TechnicalAuditPdfService {
             console.warn(`[TechnicalAuditPdfService] ⚠️ PDF size sanity check warning: "${pdfName}" is ${stats.size} bytes (< ${MIN_REAL_PDF_BYTES} bytes)`);
           }
           logPipeline('GENERATED_PDF', `Generated PDF via Chrome: "${pdfName}" for "${businessName || report.domain}" (${stats.size} bytes)`);
-          // Cleanup temp html
-          try {
-            fs.unlinkSync(tempHtmlPath);
-          } catch (_) {}
-
           return {
             pdfPath: targetPdfPath,
             pdfName,
@@ -702,6 +718,11 @@ export class TechnicalAuditPdfService {
           `🚨 [ALERT: PDF GENERATOR FALLBACK TRIGGERED] Chrome headless rendering failed (${errMsg}). Falling back to direct %PDF-1.4 stream writer for "${report.domain}".`
         );
         logPipelineError('PDF Generator', `Chrome headless rendering failed for "${report.domain}": ${errMsg}`, chromeErr);
+      } finally {
+        this.releasePdfSlot();
+        try {
+          if (fs.existsSync(tempHtmlPath)) fs.unlinkSync(tempHtmlPath);
+        } catch (_) {}
       }
     } else {
       console.error(

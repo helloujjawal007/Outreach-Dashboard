@@ -6,6 +6,7 @@ import fs from 'fs';
 import dns from 'node:dns';
 import { env } from './config/env';
 import { resolveChromePath } from './utils/chromeResolver';
+import { getAuditsDir } from './utils/storagePaths';
 import { testConnection, query, pool } from './config/db';
 import { ollamaService } from './services/ollamaService';
 import { leadsRouter } from './routes/leads';
@@ -317,7 +318,7 @@ async function run28DayRetentionCleanup() {
 // Automatic 10-Minute Post-Send PDF Storage Purge Routine
 function run10MinAuditPdfCleanup() {
   try {
-    const auditsDir = path.resolve(process.cwd(), 'server', 'data', 'audits');
+    const auditsDir = getAuditsDir();
     if (!fs.existsSync(auditsDir)) return;
     const now = Date.now();
     const maxAgeMs = 10 * 60 * 1000; // 10 minutes
@@ -393,8 +394,10 @@ async function startServer() {
     console.error('❌ [Startup] CRITICAL: No executable Chrome/Chromium binary found! PDF generation will fall back and GMB scraping will fail. Set CHROME_PATH or install Chrome.');
   }
 
-  // Start internal mock daemons for TD (:5055) and Ollama (:11434) if external services are not running
-  startDevMockDaemons();
+  // Start internal mock daemons for TD (:5055) and Ollama (:11434) in non-production environments only
+  if (env.NODE_ENV !== 'production' || process.env.ENABLE_DEV_MOCK_DAEMONS === 'true') {
+    startDevMockDaemons();
+  }
 
   // Test PostgreSQL Connection & Auto-Run Schema Migrations
   const dbConnected = await testConnection();
